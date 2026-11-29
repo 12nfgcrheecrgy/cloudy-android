@@ -48,6 +48,7 @@ fun MinePage(
     onOpenCloud: () -> Unit,
     onOpenLocal: () -> Unit,
     onOpenDownloads: () -> Unit,
+    onOpenRecognition: () -> Unit,
 ) {
     val profile by account.profile.collectAsStateWithLifecycle()
     val playlists by account.playlists.collectAsStateWithLifecycle()
@@ -105,6 +106,7 @@ fun MinePage(
             item { MenuRow("云盘", onOpenCloud) }
             item { MenuRow("本地音乐", onOpenLocal) }
             item { MenuRow("下载", onOpenDownloads) }
+            item { MenuRow("听歌识曲", onOpenRecognition) }
             item {
                 Text(
                     "我的歌单",

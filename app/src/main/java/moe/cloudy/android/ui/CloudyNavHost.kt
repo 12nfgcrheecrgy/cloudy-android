@@ -44,6 +44,7 @@ import moe.cloudy.android.ui.pages.AlbumScreen
 import moe.cloudy.android.ui.pages.CloudPage
 import moe.cloudy.android.ui.pages.DownloadsPage
 import moe.cloudy.android.ui.pages.LocalMusicPage
+import moe.cloudy.android.ui.pages.RecognitionPage
 import moe.cloudy.android.ui.pages.RecentPage
 import moe.cloudy.android.ui.pages.ArtistScreen
 import moe.cloudy.android.ui.pages.DiscoveryPage
@@ -73,6 +74,7 @@ const val ROUTE_RECENT = "recent"
 const val ROUTE_CLOUD = "cloud"
 const val ROUTE_LOCAL = "local"
 const val ROUTE_DOWNLOADS = "downloads"
+const val ROUTE_RECOGNIZE = "recognize"
 
 fun playlistRoute(id: Long): String = "playlist/$id"
 fun albumRoute(id: Long): String = "album/$id"
@@ -157,6 +159,7 @@ fun CloudyNavHost(app: CloudyApp) {
                     onOpenCloud = { navController.navigate(ROUTE_CLOUD) },
                     onOpenLocal = { navController.navigate(ROUTE_LOCAL) },
                     onOpenDownloads = { navController.navigate(ROUTE_DOWNLOADS) },
+                    onOpenRecognition = { navController.navigate(ROUTE_RECOGNIZE) },
                 )
             }
             composable(ROUTE_SETTINGS) {
@@ -240,6 +243,14 @@ fun CloudyNavHost(app: CloudyApp) {
             composable(ROUTE_DOWNLOADS) {
                 DownloadsPage(
                     download = app.download,
+                    player = app.player,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                )
+            }
+            composable(ROUTE_RECOGNIZE) {
+                RecognitionPage(
+                    recognizer = app.recognizer,
                     player = app.player,
                     onBack = { navController.popBackStack() },
                     onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },

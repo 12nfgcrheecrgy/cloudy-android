@@ -16,6 +16,7 @@ import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.store.SettingsRepository
 import moe.cloudy.android.player.PlayerRepository
 import moe.cloudy.android.player.SleepTimer
+import moe.cloudy.android.recognition.Recognizer
 
 /**
  * The app container: everything long-lived is created here and reached
@@ -38,6 +39,8 @@ class CloudyApp : Application() {
         private set
     lateinit var download: DownloadRepository
         private set
+    lateinit var recognizer: Recognizer
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -50,6 +53,7 @@ class CloudyApp : Application() {
         player.connect()
         localLibrary = LocalLibrary(this)
         download = DownloadRepository(this, netease)
+        recognizer = Recognizer(this)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         sleepTimer = SleepTimer(scope) { player.pause() }
         if (netease.hasSession) account.refresh()
