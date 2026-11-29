@@ -206,3 +206,34 @@ enum class SearchType(val code: Int) {
     PLAYLISTS(1000),
     USERS(1002),
 }
+
+/** A song in the shape older endpoints send, as search suggestions do. */
+@Serializable
+data class LegacyTrack(
+    val id: Long = 0,
+    val name: String = "",
+    val artists: List<Artist> = emptyList(),
+    val album: Album = Album(),
+    /** Milliseconds. */
+    val duration: Long = 0,
+) {
+    fun toTrack(): Track = Track(id = id, name = name, artists = artists, album = album, duration = duration)
+}
+
+/** A suggested album carries the one artist. */
+@Serializable
+data class SuggestedAlbum(
+    val id: Long = 0,
+    val name: String = "",
+    @SerialName("picUrl") val picUrl: String = "",
+    val artist: Artist = Artist(),
+)
+
+/** What a search may be after, as its query is typed. */
+data class Suggestions(
+    val songs: List<Track> = emptyList(),
+    val artists: List<Artist> = emptyList(),
+    val albums: List<AlbumProfile> = emptyList(),
+    val playlists: List<Playlist> = emptyList(),
+    val order: List<String> = emptyList(),
+)

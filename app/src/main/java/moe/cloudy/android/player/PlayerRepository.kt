@@ -53,9 +53,10 @@ data class PlayerState(
 class PlayerRepository(
     private val context: Context,
     private val netease: NeteaseClient,
+    initialLevel: String = "exhigh",
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val _state = MutableStateFlow(restore())
+    private val _state = MutableStateFlow(restore(initialLevel))
     val state: StateFlow<PlayerState> = _state.asStateFlow()
 
     private var controller: MediaController? = null
@@ -171,11 +172,13 @@ class PlayerRepository(
         play(s.queue, prev)
     }
 
+    /** The level comes from the settings; a new one replays in place if playing. */
     fun setLevel(level: String) {
+        if (level == _state.value.level) return
         _state.update { it.copy(level = level) }
         persist()
         val s = _state.value
-        if (s.track != null && s.playing) play(s.queue, s.index)
+        if (s.track != null && s.playing) play(s.queue, s.index, s.positionMs)
     }
 
     /** Saves the queue and its place for the next launch. */
@@ -232,18 +235,18 @@ class PlayerRepository(
         }
     }
 
-    private fun restore(): PlayerState {
+    private fun restore(level: String): PlayerState {
         return runCatching {
             val file = playbackFile(context)
-            if (!file.exists()) return PlayerState()
+            if (!file.exists()) return PlayerState(level = level)
             val saved = json.decodeFromString(SavedPlayback.serializer(), file.readText())
             PlayerState(
                 queue = saved.queue,
                 index = saved.index,
                 positionMs = saved.positionMs,
-                level = saved.level,
+                level = level,
             )
-        }.getOrDefault(PlayerState())
+        }.getOrDefault(PlayerState(level = level))
     }
 
     private companion object {

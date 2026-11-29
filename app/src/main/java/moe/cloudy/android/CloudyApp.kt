@@ -1,6 +1,14 @@
 package moe.cloudy.android
 
 import android.app.Application
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import moe.cloudy.android.data.netease.AccountRepository
 import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.store.SettingsRepository
@@ -27,8 +35,13 @@ class CloudyApp : Application() {
         settings = SettingsRepository(this)
         netease = NeteaseClient(this)
         account = AccountRepository(netease)
-        player = PlayerRepository(this, netease)
+        // The stored level is read once for the first state; changes flow to the player.
+        val initialLevel = runBlocking { settings.settings.first().level }
+        player = PlayerRepository(this, netease, initialLevel)
         player.connect()
         if (netease.hasSession) account.refresh()
+        CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
+            settings.settings.map { it.level }.distinctUntilChanged().collect { player.setLevel(it) }
+        }
     }
 }

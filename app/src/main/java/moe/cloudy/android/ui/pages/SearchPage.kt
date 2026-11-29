@@ -31,6 +31,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moe.cloudy.android.data.netease.AlbumProfile
 import moe.cloudy.android.data.netease.ArtistProfile
@@ -49,6 +51,7 @@ import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.netease.Playlist
 import moe.cloudy.android.data.netease.SearchResult
 import moe.cloudy.android.data.netease.SearchType
+import moe.cloudy.android.data.netease.Suggestions
 import moe.cloudy.android.data.netease.Track
 import moe.cloudy.android.player.PlayerRepository
 import moe.cloudy.android.ui.components.TrackRow
@@ -70,7 +73,19 @@ fun SearchPage(
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var searched by remember { mutableStateOf(false) }
+    var suggestions by remember { mutableStateOf<Suggestions?>(null) }
+    var lastSubmitted by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+
+    // As the query is typed, ask what it may be after, once typing pauses.
+    LaunchedEffect(query) {
+        if (query.isBlank()) {
+            suggestions = null
+            return@LaunchedEffect
+        }
+        delay(300)
+        suggestions = runCatching { netease.searchSuggest(query.trim()) }.getOrNull()
+    }
 
     fun submit() {
         val q = query.trim()
@@ -78,6 +93,7 @@ fun SearchPage(
         loading = true
         error = null
         searched = true
+        lastSubmitted = q
         scope.launch {
             runCatching { netease.search(q, type, limit = 30) }
                 .onSuccess { result = it }
@@ -85,6 +101,8 @@ fun SearchPage(
             loading = false
         }
     }
+
+    val showSuggest by remember { derivedStateOf { query.isNotBlank() && suggestions != null && query.trim() != lastSubmitted } }
 
     Scaffold(
         topBar = { TopAppBar(title = { Text("搜索") }) },
@@ -122,6 +140,14 @@ fun SearchPage(
                     error!!,
                     modifier = Modifier.padding(24.dp),
                     color = MaterialTheme.colorScheme.error,
+                )
+                showSuggest -> SuggestionsList(
+                    suggestions = suggestions!!,
+                    player = player,
+                    onOpenPlayer = onOpenPlayer,
+                    onOpenPlaylist = onOpenPlaylist,
+                    onOpenAlbum = onOpenAlbum,
+                    onOpenArtist = onOpenArtist,
                 )
                 result != null -> SearchResults(
                     result = result!!,
@@ -178,7 +204,35 @@ private fun SearchResults(
 }
 
 @Composable
-private fun CatalogRow(title: String, subtitle: String, cover: String, onClick: () -> Unit) {
+private fun SuggestionsList(
+    suggestions: Suggestions,
+    player: PlayerRepository,
+    onOpenPlayer: () -> Unit,
+    onOpenPlaylist: (Long) -> Unit,
+    onOpenAlbum: (Long) -> Unit,
+    onOpenArtist: (Long) -> Unit,
+) {
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        itemsIndexed(suggestions.songs) { index, track ->
+            TrackRow(track, null) {
+                player.play(suggestions.songs, index)
+                onOpenPlayer()
+            }
+        }
+        items(suggestions.artists) { artist ->
+            CatalogRow(title = artist.name, subtitle = "歌手", cover = "", onClick = { onOpenArtist(artist.id) }, leading = "歌手")
+        }
+        items(suggestions.albums) { album ->
+            CatalogRow(title = album.name, subtitle = album.artists.joinToString(", ") { it.name }, cover = album.picUrl, onClick = { onOpenAlbum(album.id) })
+        }
+        items(suggestions.playlists) { playlist ->
+            CatalogRow(title = playlist.name, subtitle = "${playlist.trackCount} 首", cover = playlist.cover, onClick = { onOpenPlaylist(playlist.id) }, leading = "歌单")
+        }
+    }
+}
+
+@Composable
+private fun CatalogRow(title: String, subtitle: String, cover: String, leading: String? = null, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -186,12 +240,21 @@ private fun CatalogRow(title: String, subtitle: String, cover: String, onClick: 
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AsyncImage(
-            model = cover.takeIf { it.isNotEmpty() }?.let { "$it?param=96y96" },
-            contentDescription = null,
-            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
-            contentScale = ContentScale.Crop,
-        )
+        if (leading != null) {
+            Text(
+                leading,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(end = 12.dp),
+            )
+        } else {
+            AsyncImage(
+                model = cover.takeIf { it.isNotEmpty() }?.let { "$it?param=96y96" },
+                contentDescription = null,
+                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
+                contentScale = ContentScale.Crop,
+            )
+        }
         Column(modifier = Modifier.padding(start = 12.dp)) {
             Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
             Text(

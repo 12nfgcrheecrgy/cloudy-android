@@ -14,6 +14,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -26,6 +29,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +44,19 @@ import moe.cloudy.android.data.store.Settings
 import moe.cloudy.android.data.store.SettingsRepository
 import moe.cloudy.android.ui.theme.Accent
 import moe.cloudy.android.ui.theme.Appearance
+
+/** The stream levels, from the lowest, with the names the settings show. */
+private val LevelEntries = listOf(
+    "standard" to "标准",
+    "higher" to "较高",
+    "exhigh" to "极高",
+    "lossless" to "无损",
+    "hires" to "Hi-Res",
+    "jymaster" to "超清母带",
+)
+
+private fun levelLabel(level: String): String =
+    LevelEntries.firstOrNull { it.first == level }?.second ?: "极高"
 
 /** One settings row: its name and one control, the desktop settings design. */
 @Composable
@@ -95,6 +114,27 @@ fun SettingsPage(settings: SettingsRepository, onBack: () -> Unit) {
                             ),
                         ) {
                             Text(label)
+                        }
+                    }
+                }
+            }
+
+            SettingRow("音质") {
+                var expanded by remember { mutableStateOf(false) }
+                Box {
+                    androidx.compose.material3.TextButton(onClick = { expanded = true }) {
+                        Text(levelLabel(current.level))
+                        Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        LevelEntries.forEach { (id, label) ->
+                            DropdownMenuItem(
+                                text = { Text(label) },
+                                onClick = {
+                                    scope.launch { settings.setLevel(id) }
+                                    expanded = false
+                                },
+                            )
                         }
                     }
                 }

@@ -299,6 +299,24 @@ class NeteaseClient(context: Context) {
 
     // ---- search ----
 
+    /** What a search for query may be after, as its query is typed. */
+    suspend fun searchSuggest(query: String): Suggestions {
+        val root = get("/api/search/suggest/web", mapOf("s" to query))
+        val r = root.jsonObject["result"] as? JsonObject ?: return Suggestions()
+        val songs = r["songs"]?.jsonArray
+            ?.map { json.decodeFromJsonElement(LegacyTrack.serializer(), it).toTrack() } ?: emptyList()
+        val artists = r["artists"]?.jsonArray
+            ?.map { json.decodeFromJsonElement(Artist.serializer(), it) } ?: emptyList()
+        val albums = r["albums"]?.jsonArray?.map { element ->
+            val suggested = json.decodeFromJsonElement(SuggestedAlbum.serializer(), element)
+            AlbumProfile(id = suggested.id, name = suggested.name, picUrl = suggested.picUrl, artists = listOf(suggested.artist))
+        } ?: emptyList()
+        val playlists = r["playlists"]?.jsonArray
+            ?.map { json.decodeFromJsonElement(Playlist.serializer(), it) } ?: emptyList()
+        val order = r["order"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
+        return Suggestions(songs, artists, albums, playlists, order)
+    }
+
     /** Returns limit of what matches a query, of a type, from offset. */
     suspend fun search(query: String, type: SearchType, limit: Int = 30, offset: Int = 0): SearchResult {
         val root = get(
