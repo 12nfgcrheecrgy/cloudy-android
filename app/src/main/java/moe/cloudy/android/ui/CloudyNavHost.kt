@@ -1,0 +1,186 @@
+package moe.cloudy.android.ui
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import coil.compose.AsyncImage
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Search
+import moe.cloudy.android.CloudyApp
+import moe.cloudy.android.data.netease.Track
+import moe.cloudy.android.player.PlayerState
+import moe.cloudy.android.ui.pages.DiscoveryPage
+import moe.cloudy.android.ui.pages.HomePage
+import moe.cloudy.android.ui.pages.LoginScreen
+import moe.cloudy.android.ui.pages.MinePage
+import moe.cloudy.android.ui.pages.PlaylistDetailScreen
+import moe.cloudy.android.ui.pages.PlayerScreen
+import moe.cloudy.android.ui.pages.SearchPage
+import moe.cloudy.android.ui.pages.SettingsPage
+
+/** The top-level destinations, the desktop sidebar's counterpart. */
+enum class CloudyDestination(val route: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    HOME("home", "首页", Icons.Outlined.Home),
+    DISCOVERY("discovery", "发现", Icons.Outlined.Explore),
+    SEARCH("search", "搜索", Icons.Outlined.Search),
+    MINE("mine", "我的", Icons.Outlined.Person),
+}
+
+const val ROUTE_SETTINGS = "settings"
+const val ROUTE_LOGIN = "login"
+const val ROUTE_PLAYER = "player"
+const val ROUTE_PLAYLIST = "playlist/{id}"
+
+fun playlistRoute(id: Long): String = "playlist/$id"
+
+@Composable
+fun CloudyNavHost(app: CloudyApp) {
+    val navController = rememberNavController()
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+    val topLevelRoutes = CloudyDestination.entries.map { it.route }.toSet()
+
+    Scaffold(
+        bottomBar = {
+            if (currentRoute != null && currentRoute in topLevelRoutes) {
+                val playerState by app.player.state.collectAsStateWithLifecycle()
+                Column {
+                    MiniPlayer(
+                        state = playerState,
+                        onClick = { navController.navigate(ROUTE_PLAYER) },
+                        onToggle = { app.player.toggle() },
+                    )
+                    NavigationBar {
+                        CloudyDestination.entries.forEach { dest ->
+                            NavigationBarItem(
+                                selected = currentRoute == dest.route,
+                                onClick = {
+                                    navController.navigate(dest.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
+                                    }
+                                },
+                                icon = { Icon(dest.icon, contentDescription = dest.label) },
+                                label = { Text(dest.label) },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        NavHost(
+            navController = navController,
+            startDestination = CloudyDestination.HOME.route,
+            modifier = Modifier.padding(padding),
+        ) {
+            composable(CloudyDestination.HOME.route) { HomePage() }
+            composable(CloudyDestination.DISCOVERY.route) { DiscoveryPage() }
+            composable(CloudyDestination.SEARCH.route) { SearchPage() }
+            composable(CloudyDestination.MINE.route) {
+                MinePage(
+                    account = app.account,
+                    onOpenLogin = { navController.navigate(ROUTE_LOGIN) },
+                    onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
+                    onOpenPlaylist = { id -> navController.navigate(playlistRoute(id)) },
+                )
+            }
+            composable(ROUTE_SETTINGS) {
+                SettingsPage(settings = app.settings, onBack = { navController.popBackStack() })
+            }
+            composable(ROUTE_LOGIN) {
+                LoginScreen(
+                    netease = app.netease,
+                    account = app.account,
+                    onLoggedIn = { navController.popBackStack() },
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(
+                ROUTE_PLAYLIST,
+                arguments = listOf(navArgument("id") { type = NavType.LongType }),
+            ) { entry ->
+                val id = entry.arguments?.getLong("id") ?: return@composable
+                PlaylistDetailScreen(
+                    netease = app.netease,
+                    player = app.player,
+                    playlistId = id,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                )
+            }
+            composable(ROUTE_PLAYER) {
+                PlayerScreen(player = app.player, onBack = { navController.popBackStack() })
+            }
+        }
+    }
+}
+
+/** The bar above the tabs: what plays, and how to open it. */
+@Composable
+private fun MiniPlayer(state: PlayerState, onClick: () -> Unit, onToggle: () -> Unit) {
+    val track: Track = state.track ?: return
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AsyncImage(
+            model = track.album.picUrl.takeIf { it.isNotEmpty() }?.let { "$it?param=100y100" },
+            contentDescription = null,
+            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(6.dp)),
+            contentScale = ContentScale.Crop,
+        )
+        Column(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
+            Text(track.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+            Text(
+                track.artistNames,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+        IconButton(onClick = onToggle) {
+            Icon(
+                if (state.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                contentDescription = if (state.playing) "暂停" else "播放",
+            )
+        }
+    }
+}

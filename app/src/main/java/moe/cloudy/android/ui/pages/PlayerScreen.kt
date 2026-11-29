@@ -1,0 +1,214 @@
+package moe.cloudy.android.ui.pages
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import moe.cloudy.android.player.PlayerRepository
+
+/** 正在播放：封面、进度、控制与歌词。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun PlayerScreen(player: PlayerRepository, onBack: () -> Unit) {
+    val state by player.state.collectAsStateWithLifecycle()
+    val track = state.track
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("正在播放") },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        if (track == null) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Text("还没有在放歌", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            return@Scaffold
+        }
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            AsyncImage(
+                model = coverUrl(track.album.picUrl),
+                contentDescription = null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 48.dp, vertical = 16.dp)
+                    .aspectRatioSquare()
+                    .clip(MaterialTheme.shapes.large),
+                contentScale = ContentScale.Crop,
+            )
+            Text(
+                track.name,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 24.dp),
+                maxLines = 1,
+            )
+            Text(
+                track.artistNames,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+            state.error?.let {
+                Text(
+                    it,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+                )
+            }
+
+            var dragPosition by remember { mutableStateOf<Long?>(null) }
+            val shownPosition = dragPosition ?: state.positionMs
+            Slider(
+                value = if (state.durationMs > 0) shownPosition.toFloat() / state.durationMs else 0f,
+                onValueChange = { v ->
+                    if (state.durationMs > 0) dragPosition = (v * state.durationMs).toLong()
+                },
+                onValueChangeFinished = {
+                    dragPosition?.let { player.seekTo(it) }
+                    dragPosition = null
+                },
+                modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(formatDuration(shownPosition), style = MaterialTheme.typography.bodySmall)
+                Text(formatDuration(state.durationMs), style = MaterialTheme.typography.bodySmall)
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { player.previous() }) {
+                    Icon(Icons.Filled.SkipPrevious, contentDescription = "上一首")
+                }
+                Spacer(Modifier.size(16.dp))
+                FilledIconButton(onClick = { player.toggle() }, modifier = Modifier.size(64.dp)) {
+                    if (state.loading) {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                    } else {
+                        Icon(
+                            if (state.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (state.playing) "暂停" else "播放",
+                            modifier = Modifier.size(36.dp),
+                        )
+                    }
+                }
+                Spacer(Modifier.size(16.dp))
+                IconButton(onClick = { player.next() }) {
+                    Icon(Icons.Filled.SkipNext, contentDescription = "下一首")
+                }
+            }
+
+            Lyrics(state = state, modifier = Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun Lyrics(state: moe.cloudy.android.player.PlayerState, modifier: Modifier = Modifier) {
+    val lines = state.lyrics
+    if (lines.isEmpty()) {
+        Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text("暂无歌词", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        return
+    }
+    val listState = rememberLazyListState()
+    val current = remember(lines, state.positionMs) {
+        lines.indexOfLast { it.atMs <= state.positionMs }
+    }
+    LaunchedEffect(current) {
+        if (current >= 0) listState.animateScrollToItem((current - 3).coerceAtLeast(0))
+    }
+    LazyColumn(
+        state = listState,
+        modifier = modifier.fillMaxWidth(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp, vertical = 8.dp),
+    ) {
+        itemsIndexed(lines) { index, line ->
+            val isCurrent = index == current
+            Column(modifier = Modifier.padding(vertical = 6.dp)) {
+                Text(
+                    line.text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                    color = if (isCurrent) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (line.translation.isNotEmpty()) {
+                    Text(
+                        line.translation,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isCurrent) MaterialTheme.colorScheme.primary.copy(alpha = 0.7f)
+                        else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        textAlign = TextAlign.Start,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** NetEase covers take a size suffix; ask for a square big enough for the player. */
+private fun coverUrl(url: String): String =
+    if (url.isEmpty()) url else "$url?param=500y500"
+
+private fun Modifier.aspectRatioSquare(): Modifier =
+    this.fillMaxWidth().aspectRatio(1f)
