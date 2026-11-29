@@ -118,18 +118,10 @@ class FloatingLyricsService : Service() {
     private fun buildNotification(): Notification {
         val channelId = "desktop_lyrics"
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.createNotificationChannel(
-                NotificationChannel(channelId, "桌面歌词", NotificationManager.IMPORTANCE_MIN),
-            )
-        }
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(this, channelId)
-        } else {
-            @Suppress("DEPRECATION")
-            Notification.Builder(this)
-        }
-        return builder
+        nm.createNotificationChannel(
+            NotificationChannel(channelId, "桌面歌词", NotificationManager.IMPORTANCE_MIN),
+        )
+        return Notification.Builder(this, channelId)
             .setSmallIcon(android.R.drawable.ic_media_play)
             .setContentTitle("桌面歌词")
             .setContentText("歌词显示在桌面")

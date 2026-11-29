@@ -90,6 +90,7 @@ class PlayerRepository(
         }
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     fun connect() {
         if (controller != null || connecting?.isActive == true) return
         connecting = scope.launch {

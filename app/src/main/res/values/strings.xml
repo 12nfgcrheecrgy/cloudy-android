@@ -1,17 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Cloudy</string>
-
-    <string name="tab_home">首页</string>
-    <string name="tab_discovery">发现</string>
-    <string name="tab_search">搜索</string>
-    <string name="tab_mine">我的</string>
-    <string name="tab_settings">设置</string>
-
-    <string name="settings_appearance">外观</string>
-    <string name="settings_appearance_light">浅色</string>
-    <string name="settings_appearance_dark">深色</string>
-    <string name="settings_appearance_system">跟随系统</string>
-    <string name="settings_accent">主题色</string>
-    <string name="settings_group_interface">界面</string>
 </resources>
