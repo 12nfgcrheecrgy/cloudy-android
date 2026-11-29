@@ -67,6 +67,7 @@ class PlayerRepository(
     private var playGen = 0
     private var pollJob: Job? = null
     private var lyricsGen = 0
+    private var fadeJob: Job? = null
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -151,16 +152,48 @@ class PlayerRepository(
             c.prepare()
             if (startPositionMs > 0) c.seekTo(startPositionMs)
             c.play()
+            fadeIn()
         }
     }
 
     fun pause() {
-        controller?.pause()
+        fadeOutAnd { controller?.pause() }
     }
 
     fun toggle() {
         val c = controller ?: return
-        if (c.isPlaying) c.pause() else if (c.playbackState == Player.STATE_IDLE) resume() else c.play()
+        when {
+            c.isPlaying -> fadeOutAnd { c.pause() }
+            c.playbackState == Player.STATE_IDLE -> resume()
+            else -> {
+                c.play()
+                fadeIn()
+            }
+        }
+    }
+
+    /** Fades the sound in over a moment, the desktop's ease into a song. */
+    private fun fadeIn() {
+        val c = controller ?: return
+        fadeJob?.cancel()
+        fadeJob = scope.launch {
+            for (i in 0..10) {
+                c.volume = i / 10f
+                delay(25)
+            }
+        }
+    }
+
+    private fun fadeOutAnd(then: () -> Unit) {
+        val c = controller ?: return
+        fadeJob?.cancel()
+        fadeJob = scope.launch {
+            for (i in 10 downTo 0) {
+                c.volume = i / 10f
+                delay(20)
+            }
+            then()
+        }
     }
 
     fun resume() {

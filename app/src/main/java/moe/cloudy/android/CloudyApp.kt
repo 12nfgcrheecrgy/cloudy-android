@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import moe.cloudy.android.audio.AudioEffects
 import moe.cloudy.android.data.download.DownloadRepository
 import moe.cloudy.android.data.local.LocalLibrary
 import moe.cloudy.android.data.netease.AccountRepository
@@ -59,6 +60,13 @@ class CloudyApp : Application() {
         if (netease.hasSession) account.refresh()
         scope.launch {
             settings.settings.map { it.level }.distinctUntilChanged().collect { player.setLevel(it) }
+        }
+        scope.launch {
+            settings.settings.collect { s ->
+                AudioEffects.toggle(s.effectsOn)
+                AudioEffects.choosePreset(s.effectPreset)
+                AudioEffects.chooseBassDb(s.bassDb)
+            }
         }
     }
 }

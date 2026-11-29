@@ -10,6 +10,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import moe.cloudy.android.audio.AudioEffects
 
 /**
  * Plays in the background: a Media3 session with the system's media controls,
@@ -39,6 +40,7 @@ class PlaybackService : MediaSessionService() {
             .setMediaSourceFactory(DefaultMediaSourceFactory(cacheFactory))
             .build()
         session = MediaSession.Builder(this, player).build()
+        AudioEffects.attach(player.audioSessionId)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -51,6 +53,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        AudioEffects.release()
         session?.player?.release()
         session?.release()
         session = null

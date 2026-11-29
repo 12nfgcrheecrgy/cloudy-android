@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -22,9 +23,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -137,6 +141,50 @@ fun SettingsPage(settings: SettingsRepository, sleepTimer: SleepTimer, onBack: (
                                 },
                             )
                         }
+                    }
+                }
+            }
+
+            SettingRow("音效") {
+                Switch(
+                    checked = current.effectsOn,
+                    onCheckedChange = { scope.launch { settings.setEffectsOn(it) } },
+                )
+            }
+            if (current.effectsOn) {
+                SettingRow("均衡器") {
+                    var expanded by remember { mutableStateOf(false) }
+                    Box {
+                        androidx.compose.material3.TextButton(onClick = { expanded = true }) {
+                            Text(moe.cloudy.android.audio.AudioEffects.PRESET_NAMES.getOrElse(current.effectPreset) { "原声" })
+                            Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                        }
+                        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                            moe.cloudy.android.audio.AudioEffects.PRESET_NAMES.forEachIndexed { index, name ->
+                                DropdownMenuItem(
+                                    text = { Text(name) },
+                                    onClick = {
+                                        scope.launch { settings.setEffectPreset(index) }
+                                        expanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+                SettingRow("低音增强") {
+                    var local by remember { mutableStateOf(current.bassDb.toFloat()) }
+                    androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Slider(
+                            value = local,
+                            onValueChange = { local = it },
+                            onValueChangeFinished = {
+                                scope.launch { settings.setBassDb(local.toInt()) }
+                            },
+                            valueRange = -12f..12f,
+                            modifier = Modifier.width(160.dp),
+                        )
+                        Text("${local.toInt()} dB", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
