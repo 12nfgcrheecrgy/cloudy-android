@@ -10,6 +10,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import android.view.KeyEvent
+import moe.cloudy.android.CloudyApp
 import moe.cloudy.android.audio.AudioEffects
 
 /**
@@ -23,6 +25,36 @@ class PlaybackService : MediaSessionService() {
 
     private var session: MediaSession? = null
 
+    // The system's next/previous buttons act on the repository's queue, which
+    // the session itself cannot see: it plays one item at a time.
+    private val mediaButtonCallback = object : MediaSession.Callback {
+        @Suppress("DEPRECATION")
+        override fun onMediaButtonEvent(
+            session: MediaSession,
+            controllerInfo: MediaSession.ControllerInfo,
+            intent: Intent,
+        ): Boolean {
+            val event = intent.getParcelableExtra<KeyEvent>(Intent.EXTRA_KEY_EVENT)
+            val handled = when (event?.keyCode) {
+                KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                    postToPlayer { it.next() }
+                    true
+                }
+                KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                    postToPlayer { it.previous() }
+                    true
+                }
+                else -> false
+            }
+            return handled || super.onMediaButtonEvent(session, controllerInfo, intent)
+        }
+    }
+
+    private fun postToPlayer(block: (PlayerRepository) -> Unit) {
+        val repo = (application as CloudyApp).player
+        android.os.Handler(mainLooper).post { block(repo) }
+    }
+
     override fun onCreate() {
         super.onCreate()
         val audioAttributes = AudioAttributes.Builder()
@@ -34,13 +66,17 @@ class PlaybackService : MediaSessionService() {
             .setCache(SimpleCacheHolder.get(this))
             .setUpstreamDataSourceFactory(DefaultDataSource.Factory(this))
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        // A session of our own, so the equalizer shapes only what we play.
+        val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+        val audioSessionId = am.generateAudioSessionId()
         val player = ExoPlayer.Builder(this)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .setMediaSourceFactory(DefaultMediaSourceFactory(cacheFactory))
             .build()
-        session = MediaSession.Builder(this, player).build()
-        AudioEffects.attach(player.audioSessionId)
+        player.audioSessionId = audioSessionId
+        session = MediaSession.Builder(this, player).setCallback(mediaButtonCallback).build()
+        AudioEffects.attach(audioSessionId)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

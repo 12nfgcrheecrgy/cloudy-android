@@ -76,6 +76,7 @@ import moe.cloudy.android.player.PlayerRepository
 import moe.cloudy.android.ui.components.CoverBackdrop
 import moe.cloudy.android.ui.components.rememberCoverColors
 import moe.cloudy.android.ui.components.formatDuration
+import moe.cloudy.android.ui.components.sizedCover
 
 /** 正在播放：封面、进度、控制与歌词。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -87,6 +88,7 @@ fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var showQueue by remember { mutableStateOf(false) }
+    val floatingLyricsOn by moe.cloudy.android.player.FloatingLyricsService.running.collectAsStateWithLifecycle()
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -100,17 +102,19 @@ fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
                 },
                 actions = {
                     if (track != null) {
-                        IconButton(onClick = {
-                            scope.launch {
-                                runCatching { app.netease.like(track.id, true) }
-                                    .onSuccess { snackbar.showSnackbar("已喜欢") }
-                                    .onFailure { snackbar.showSnackbar(it.message ?: "喜欢失败") }
+                        if (track.localPath.isEmpty()) {
+                            IconButton(onClick = {
+                                scope.launch {
+                                    runCatching { app.netease.like(track.id, true) }
+                                        .onSuccess { snackbar.showSnackbar("已喜欢") }
+                                        .onFailure { snackbar.showSnackbar(it.message ?: "喜欢失败") }
+                                }
+                            }) {
+                                Icon(Icons.Filled.FavoriteBorder, contentDescription = "喜欢")
                             }
-                        }) {
-                            Icon(Icons.Filled.FavoriteBorder, contentDescription = "喜欢")
-                        }
-                        IconButton(onClick = { app.download.enqueue(track) }) {
-                            Icon(Icons.Filled.Download, contentDescription = "下载")
+                            IconButton(onClick = { app.download.enqueue(track) }) {
+                                Icon(Icons.Filled.Download, contentDescription = "下载")
+                            }
                         }
                         IconButton(onClick = {
                             val context = app
@@ -127,7 +131,12 @@ fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
                                 )
                             }
                         }) {
-                            Icon(Icons.Filled.Subtitles, contentDescription = "桌面歌词")
+                            Icon(
+                                Icons.Filled.Subtitles,
+                                contentDescription = "桌面歌词",
+                                tint = if (floatingLyricsOn) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 },
@@ -174,10 +183,10 @@ fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
                 )
             }
 
-            var dragPosition by remember { mutableStateOf<Long?>(null) }
+            var dragPosition by remember(state.index) { mutableStateOf<Long?>(null) }
             val shownPosition = dragPosition ?: state.positionMs
             Slider(
-                value = if (state.durationMs > 0) shownPosition.toFloat() / state.durationMs else 0f,
+                value = if (state.durationMs > 0) (shownPosition.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f,
                 onValueChange = { v ->
                     if (state.durationMs > 0) dragPosition = (v * state.durationMs).toLong()
                 },
@@ -286,8 +295,9 @@ private fun Lyrics(state: moe.cloudy.android.player.PlayerState, modifier: Modif
     val current = remember(lines, state.positionMs) {
         lines.indexOfLast { it.atMs <= state.positionMs }
     }
-    LaunchedEffect(current) {
-        if (current >= 0) listState.animateScrollToItem((current - 3).coerceAtLeast(0))
+    LaunchedEffect(lines, current) {
+        // A new song starts at the top even before its first line is sung.
+        listState.animateScrollToItem((current - 3).coerceAtLeast(0))
     }
     LazyColumn(
         state = listState,
@@ -314,8 +324,7 @@ private fun Lyrics(state: moe.cloudy.android.player.PlayerState, modifier: Modif
 }
 
 /** NetEase covers take a size suffix; ask for a square big enough for the player. */
-private fun coverUrl(url: String): String =
-    if (url.isEmpty()) url else "$url?param=500y500"
+private fun coverUrl(url: String): String = sizedCover(url, 500)
 
 private fun Modifier.aspectRatioSquare(): Modifier =
     this.fillMaxWidth().aspectRatio(1f)

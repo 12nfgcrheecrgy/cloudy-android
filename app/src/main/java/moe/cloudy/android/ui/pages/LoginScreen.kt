@@ -67,14 +67,22 @@ fun LoginScreen(
     fun refreshQr() {
         scope.launch {
             status = "正在获取二维码…"
+            qrKey = null
             qrBitmap = null
             val key = runCatching { netease.qrKey() }.getOrNull()
             if (key == null) {
                 status = "获取二维码失败，请重试"
                 return@launch
             }
+            val bitmap = runCatching {
+                withContext(Dispatchers.Default) { generateQr(netease.loginUrl(key), 640) }
+            }.getOrNull()
+            if (bitmap == null) {
+                status = "二维码生成失败，请重试"
+                return@launch
+            }
             qrKey = key
-            qrBitmap = withContext(Dispatchers.Default) { generateQr(netease.loginUrl(key), 640) }
+            qrBitmap = bitmap
             status = "请用网易云音乐手机端扫码"
         }
     }
@@ -89,13 +97,10 @@ fun LoginScreen(
             when (st?.code) {
                 QrCode.CONFIRMED -> {
                     netease.saveSession()
-                    val prof = runCatching { netease.account() }.getOrNull()
-                    if (prof != null) {
-                        account.signedInBy(prof)
-                        onLoggedIn()
-                    } else {
-                        status = "登录确认了，但读取账号失败"
-                    }
+                    // Let the account state load in the background; a slow
+                    // account request must not leave the scan looking failed.
+                    account.refresh()
+                    onLoggedIn()
                     return@LaunchedEffect
                 }
                 QrCode.SCANNED -> status = "已扫码，请在手机上确认"
@@ -159,13 +164,12 @@ fun LoginScreen(
                 onClick = {
                     scope.launch {
                         importError = null
-                        val prof = runCatching { netease.importCookie(cookieText) }.getOrNull()
-                        if (prof == null) {
-                            importError = "这份 Cookie 已失效或格式不对"
-                        } else {
-                            account.signedInBy(prof)
-                            onLoggedIn()
-                        }
+                        runCatching { netease.importCookie(cookieText) }
+                            .onSuccess { prof ->
+                                account.signedInBy(prof)
+                                onLoggedIn()
+                            }
+                            .onFailure { importError = it.message ?: "这份 Cookie 已失效或格式不对" }
                     }
                 },
                 modifier = Modifier.padding(horizontal = 24.dp),

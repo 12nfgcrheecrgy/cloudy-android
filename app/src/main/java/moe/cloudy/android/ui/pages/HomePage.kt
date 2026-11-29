@@ -40,6 +40,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import moe.cloudy.android.ui.components.sizedCover
 import moe.cloudy.android.data.netease.AccountRepository
 import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.netease.Playlist
@@ -74,19 +75,26 @@ fun HomePage(
     var error by remember { mutableStateOf<String?>(null) }
 
     val signedIn = profile != null
-    LaunchedEffect(signedIn) {
+    // A different account must reload the personal sections, not just a
+    // sign-in or sign-out.
+    LaunchedEffect(profile?.userId) {
+        if (!signedIn) {
+            daily = emptyList()
+            recent = emptyList()
+        }
         loading = true
         error = null
-        runCatching {
-            val f = netease.featuredPlaylists(12)
-            val d = if (signedIn) netease.dailySongs() else emptyList()
-            val r = if (signedIn) netease.recentPlays(10) else emptyList()
-            Triple(f, d, r)
-        }.onSuccess { (f, d, r) ->
-            featured = f
-            daily = d
-            recent = r
-        }.onFailure { error = it.message ?: "加载失败" }
+        val featuredResult = runCatching { netease.featuredPlaylists(12) }
+        val dailyResult = if (signedIn) runCatching { netease.dailySongs() } else null
+        val recentResult = if (signedIn) runCatching { netease.recentPlays(10) } else null
+        featured = featuredResult.getOrDefault(emptyList())
+        daily = dailyResult?.getOrDefault(emptyList()) ?: emptyList()
+        recent = recentResult?.getOrDefault(emptyList()) ?: emptyList()
+        error = listOfNotNull(
+            featuredResult.exceptionOrNull(),
+            dailyResult?.exceptionOrNull(),
+            recentResult?.exceptionOrNull(),
+        ).firstOrNull()?.message
         loading = false
     }
 
@@ -121,7 +129,7 @@ fun HomePage(
                 }
             } else {
                 item {
-                    LoginHint()
+                    LoginHint(hasSession = account.hasSession, onRetry = { account.refresh() })
                 }
             }
             if (featured.isNotEmpty()) {
@@ -263,7 +271,7 @@ private fun DailyCard(
                 ) {
                     tracks.take(3).forEach { track ->
                         AsyncImage(
-                            model = track.album.picUrl.takeIf { it.isNotEmpty() }?.let { "$it?param=180y180" },
+                            model = track.album.picUrl.takeIf { it.isNotEmpty() }?.let { sizedCover(it, 180) },
                             contentDescription = null,
                             modifier = Modifier
                                 .size(52.dp)
@@ -311,7 +319,7 @@ private fun FeaturedTile(playlist: Playlist, modifier: Modifier = Modifier, onCl
                 .background(MaterialTheme.colorScheme.surfaceVariant),
         ) {
             AsyncImage(
-                model = playlist.cover.takeIf { it.isNotEmpty() }?.let { "$it?param=320y320" },
+                model = playlist.cover.takeIf { it.isNotEmpty() }?.let { sizedCover(it, 320) },
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
@@ -332,7 +340,7 @@ private fun FeaturedTile(playlist: Playlist, modifier: Modifier = Modifier, onCl
 }
 
 @Composable
-private fun LoginHint() {
+private fun LoginHint(hasSession: Boolean, onRetry: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -342,12 +350,22 @@ private fun LoginHint() {
             .padding(20.dp),
     ) {
         Column {
-            Text("登录后这里会有你的每日推荐", style = MaterialTheme.typography.titleSmall)
-            Text(
-                "到「我的」页扫码登录",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (hasSession) {
+                Text("登录已保存，这次没能连上", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "检查网络后重试",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                androidx.compose.material3.TextButton(onClick = onRetry) { Text("重试") }
+            } else {
+                Text("登录后这里会有你的每日推荐", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "到「我的」页扫码登录",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

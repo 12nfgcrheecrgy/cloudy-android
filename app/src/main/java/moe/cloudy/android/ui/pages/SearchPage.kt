@@ -44,6 +44,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import moe.cloudy.android.ui.components.sizedCover
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moe.cloudy.android.data.netease.AlbumProfile
@@ -103,7 +104,13 @@ fun SearchPage(
         }
     }
 
-    val showSuggest by remember { derivedStateOf { query.isNotBlank() && suggestions != null && query.trim() != lastSubmitted } }
+    val showSuggest by remember {
+        derivedStateOf {
+            val s = suggestions
+            query.isNotBlank() && query.trim() != lastSubmitted && s != null &&
+                (s.songs.isNotEmpty() || s.artists.isNotEmpty() || s.albums.isNotEmpty() || s.playlists.isNotEmpty())
+        }
+    }
 
     Scaffold(
         topBar = { TopAppBar(title = { Text("搜索") }) },
@@ -111,7 +118,16 @@ fun SearchPage(
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             androidx.compose.material3.TextField(
                 value = query,
-                onValueChange = { query = it },
+                onValueChange = {
+                    query = it
+                    error = null
+                    if (it.isBlank()) {
+                        result = null
+                        suggestions = null
+                        searched = false
+                        lastSubmitted = null
+                    }
+                },
                 placeholder = { Text("搜索歌曲、歌手、专辑、歌单") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 singleLine = true,
@@ -130,7 +146,7 @@ fun SearchPage(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(SearchType.entries) { t ->
+                items(SearchType.entries.filter { it != SearchType.USERS }) { t ->
                     FilterChip(
                         selected = t == type,
                         onClick = {
@@ -257,7 +273,7 @@ private fun CatalogRow(title: String, subtitle: String, cover: String, leading: 
             )
         } else {
             AsyncImage(
-                model = cover.takeIf { it.isNotEmpty() }?.let { "$it?param=96y96" },
+                model = cover.takeIf { it.isNotEmpty() }?.let { sizedCover(it, 96) },
                 contentDescription = null,
                 modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
                 contentScale = ContentScale.Crop,

@@ -24,39 +24,62 @@ class AccountRepository(private val netease: NeteaseClient) {
     private val _loading = MutableStateFlow(false)
     val loading: StateFlow<Boolean> = _loading.asStateFlow()
 
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
+
     private var gen = 0
 
-    /** Loads who is signed in and their playlists; a failing list leaves who signed in. */
+    /** Whether a session cookie is kept, even if this launch could not load it. */
+    val hasSession: Boolean get() = netease.hasSession
+
+    /** Loads who is signed in and their playlists; a network failure keeps the current session. */
     fun refresh() {
         val g = ++gen
         _loading.value = true
+        _error.value = null
         scope.launch {
-            val prof = runCatching { netease.account() }.getOrNull()
+            val result = runCatching { netease.account() }
             if (g != gen) return@launch
-            _profile.value = prof
-            if (prof == null) {
-                _playlists.value = emptyList()
+            result.onFailure {
+                // Offline is not signed out: keep the profile and lists we had.
+                _error.value = it.message ?: "网络连接失败"
                 _loading.value = false
                 return@launch
             }
-            val lists = runCatching { netease.userPlaylists(prof.userId) }.getOrNull()
+            val prof = result.getOrNull()
+            val previousId = _profile.value?.userId
+            _profile.value = prof
+            if (prof == null) {
+                // NetEase answered, but with nobody: the kept session is dead.
+                _playlists.value = emptyList()
+                _loading.value = false
+                runCatching { netease.logout() }
+                return@launch
+            }
+            if (previousId != null && previousId != prof.userId) {
+                _playlists.value = emptyList()
+            }
+            val lists = runCatching { netease.userPlaylists(prof.userId) }
             if (g != gen) return@launch
-            _playlists.value = lists?.first ?: emptyList()
+            lists.onSuccess { _playlists.value = it.first }
+                .onFailure { _error.value = it.message ?: "歌单加载失败" }
             _loading.value = false
         }
     }
 
     fun signedInBy(profile: Profile) {
+        if (_profile.value?.userId != profile.userId) _playlists.value = emptyList()
         _profile.value = profile
         refresh()
     }
 
     fun signOut() {
         gen++
-        scope.launch {
-            runCatching { netease.logout() }
-            _profile.value = null
-            _playlists.value = emptyList()
-        }
+        // Personal state disappears at once; ending the session can wait.
+        _profile.value = null
+        _playlists.value = emptyList()
+        _loading.value = false
+        _error.value = null
+        scope.launch { runCatching { netease.logout() } }
     }
 }

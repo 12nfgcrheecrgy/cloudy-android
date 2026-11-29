@@ -22,6 +22,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import moe.cloudy.android.data.netease.NeteaseClient
+import moe.cloudy.android.data.netease.secureUrl
 import moe.cloudy.android.data.netease.Track
 import moe.cloudy.android.lyrics.Line
 import moe.cloudy.android.lyrics.LyricsParser
@@ -69,10 +70,19 @@ class PlayerRepository(
     private var lyricsGen = 0
     private var fadeJob: Job? = null
 
+    private val disconnectListener = object : MediaController.Listener {
+        override fun onDisconnected(controller: MediaController) {
+            if (this@PlayerRepository.controller === controller) {
+                this@PlayerRepository.controller = null
+                _state.update { it.copy(playing = false, loading = false) }
+            }
+        }
+    }
+
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
             _state.update { it.copy(playing = isPlaying) }
-            if (!isPlaying) savePosition()
+            if (isPlaying) fadeIn() else savePosition()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -95,8 +105,15 @@ class PlayerRepository(
         if (controller != null || connecting?.isActive == true) return
         connecting = scope.launch {
             val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-            val future = MediaController.Builder(context, token).buildAsync()
-            val c = future.await()
+            val c = runCatching {
+                MediaController.Builder(context, token)
+                    .setListener(disconnectListener)
+                    .buildAsync()
+                    .await()
+            }.getOrElse { e ->
+                _state.update { it.copy(loading = false, error = "无法连接播放服务：" + (e.message ?: "未知错误")) }
+                return@launch
+            }
             controller = c
             c.addListener(listener)
             if (c.isPlaying) _state.update { it.copy(playing = true) }
@@ -113,10 +130,14 @@ class PlayerRepository(
             it.copy(queue = queue, index = index, error = null, loading = true, positionMs = startPositionMs)
         }
         persist()
-        loadLyrics(track.id)
+        loadLyrics(track)
         scope.launch {
-            val c = awaitController() ?: return@launch
+            val c = awaitController() ?: run {
+                _state.update { it.copy(loading = false, error = "播放服务未就绪") }
+                return@launch
+            }
             val item: MediaItem = if (track.localPath.isNotEmpty()) {
+                if (gen != playGen) return@launch
                 MediaItem.Builder()
                     .setMediaId("local:${track.id}")
                     .setUri(android.net.Uri.fromFile(java.io.File(track.localPath)))
@@ -144,7 +165,7 @@ class PlayerRepository(
                         MediaMetadata.Builder()
                             .setTitle(track.name)
                             .setArtist(track.artistNames)
-                            .setArtworkUri(track.album.picUrl.takeIf { it.isNotEmpty() }?.let { android.net.Uri.parse(it) })
+                            .setArtworkUri(track.album.picUrl.takeIf { it.isNotEmpty() }?.let { android.net.Uri.parse(secureUrl(it)) })
                             .build(),
                     )
                     .build()
@@ -153,7 +174,6 @@ class PlayerRepository(
             c.prepare()
             if (startPositionMs > 0) c.seekTo(startPositionMs)
             c.play()
-            fadeIn()
         }
     }
 
@@ -166,10 +186,7 @@ class PlayerRepository(
         when {
             c.isPlaying -> fadeOutAnd { c.pause() }
             c.playbackState == Player.STATE_IDLE -> resume()
-            else -> {
-                c.play()
-                fadeIn()
-            }
+            else -> c.play()
         }
     }
 
@@ -194,6 +211,9 @@ class PlayerRepository(
                 delay(20)
             }
             then()
+            // A notification's play bypasses fadeIn until the listener runs;
+            // never leave the controller silently at zero volume.
+            c.volume = 1f
         }
     }
 
@@ -290,14 +310,24 @@ class PlayerRepository(
         persist()
     }
 
-    private fun loadLyrics(trackId: Long) {
+    private fun loadLyrics(track: Track) {
         val gen = ++lyricsGen
         _state.update { it.copy(lyrics = emptyList()) }
         scope.launch {
-            val texts = withContext(Dispatchers.IO) { runCatching { netease.lyrics(trackId) } }
+            val lines = withContext(Dispatchers.IO) {
+                if (track.localPath.isNotEmpty()) {
+                    val audio = File(track.localPath)
+                    val sidecar = File(audio.parentFile, audio.nameWithoutExtension + ".lrc")
+                    runCatching {
+                        if (sidecar.exists()) LyricsParser.fromText(sidecar.readText()) else emptyList()
+                    }.getOrDefault(emptyList())
+                } else {
+                    runCatching { netease.lyrics(track.id) }.getOrNull()?.let {
+                        LyricsParser.build(it.lrc, it.translation, it.yrc)
+                    } ?: emptyList()
+                }
+            }
             if (gen != lyricsGen) return@launch
-            val t = texts.getOrNull() ?: return@launch
-            val lines = LyricsParser.build(t.lrc, t.translation, t.yrc)
             _state.update { it.copy(lyrics = lines) }
         }
     }
@@ -332,10 +362,15 @@ class PlayerRepository(
             val file = playbackFile(context)
             if (!file.exists()) return PlayerState(level = level)
             val saved = json.decodeFromString(SavedPlayback.serializer(), file.readText())
+            // A downloaded file removed outside the app must not come back in
+            // the restored queue as a track that cannot play.
+            val savedTrack = saved.queue.getOrNull(saved.index)
+            val kept = saved.queue.filter { it.localPath.isEmpty() || File(it.localPath).exists() }
+            val index = if (savedTrack == null) -1 else kept.indexOfFirst { it.id == savedTrack.id }
             PlayerState(
-                queue = saved.queue,
-                index = saved.index,
-                positionMs = saved.positionMs,
+                queue = kept,
+                index = index,
+                positionMs = if (index == saved.index) saved.positionMs else 0,
                 level = level,
                 repeatMode = saved.repeatMode,
                 shuffle = saved.shuffle,

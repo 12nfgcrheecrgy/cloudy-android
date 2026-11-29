@@ -76,9 +76,17 @@ class Recognizer(private val context: Context) {
             var n = 0
             try {
                 recorder.startRecording()
+                var emptyReads = 0
                 while (n < total) {
                     val read = recorder.read(buf, 0, buf.size)
                     if (read < 0) break
+                    if (read == 0) {
+                        // Some devices answer nothing when muted: give up after
+                        // a few seconds instead of blocking forever.
+                        if (++emptyReads > 200) break
+                        continue
+                    }
+                    emptyReads = 0
                     var peak = 0f
                     for (i in 0 until read) {
                         val v = buf[i] / 32768f

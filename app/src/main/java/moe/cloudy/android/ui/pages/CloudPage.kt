@@ -127,8 +127,9 @@ fun CloudPage(
                     val target = song
                     deleting = null
                     scope.launch {
-                        runCatching { netease.cloudDelete(listOf(target.fileId)) }
+                        val result = runCatching { netease.cloudDelete(listOf(target.fileId)) }
                         reload()
+                        result.onFailure { error = it.message ?: "删除失败" }
                     }
                 }) { Text("删除") }
             },

@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import moe.cloudy.android.ui.components.sizedCover
 import moe.cloudy.android.data.netease.Chart
 import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.netease.Playlist
@@ -44,27 +45,26 @@ fun DiscoveryPage(netease: NeteaseClient, onOpenPlaylist: (Long) -> Unit, onOpen
     var charts by remember { mutableStateOf<List<Chart>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var attempt by remember { mutableStateOf(0) }
 
-    LaunchedEffect(Unit) {
-        runCatching {
-            val f = netease.featuredPlaylists(30)
-            val c = netease.charts()
-            f to c
-        }.onSuccess { (f, c) ->
-            featured = f
-            charts = c
-        }.onFailure { error = it.message }
+    LaunchedEffect(attempt) {
+        val featuredResult = runCatching { netease.featuredPlaylists(30) }
+        val chartsResult = runCatching { netease.charts() }
+        featured = featuredResult.getOrDefault(emptyList())
+        charts = chartsResult.getOrDefault(emptyList())
+        error = (featuredResult.exceptionOrNull() ?: chartsResult.exceptionOrNull())?.message
         loading = false
     }
 
     Scaffold(topBar = { TopAppBar(title = { Text("发现") }) }) { padding ->
         when {
             loading -> CircularProgressIndicator(modifier = Modifier.padding(padding).padding(24.dp))
-            error != null -> Text(
-                error!!,
+            error != null && featured.isEmpty() && charts.isEmpty() -> Column(
                 modifier = Modifier.padding(padding).padding(24.dp),
-                color = MaterialTheme.colorScheme.error,
-            )
+            ) {
+                Text(error!!, color = MaterialTheme.colorScheme.error)
+                androidx.compose.material3.TextButton(onClick = { attempt++ }) { Text("重试") }
+            }
             else -> LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
                 item {
                     Row(
@@ -117,7 +117,7 @@ private fun FeaturedCard(playlist: Playlist, onClick: () -> Unit) {
         modifier = Modifier.width(120.dp).clickable(onClick = onClick),
     ) {
         AsyncImage(
-            model = playlist.cover.takeIf { it.isNotEmpty() }?.let { "$it?param=240y240" },
+            model = playlist.cover.takeIf { it.isNotEmpty() }?.let { sizedCover(it, 240) },
             contentDescription = null,
             modifier = Modifier.size(120.dp).clip(RoundedCornerShape(8.dp)),
             contentScale = ContentScale.Crop,
@@ -141,7 +141,7 @@ private fun ChartRow(chart: Chart, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(
-            model = chart.playlist.cover.takeIf { it.isNotEmpty() }?.let { "$it?param=160y160" },
+            model = chart.playlist.cover.takeIf { it.isNotEmpty() }?.let { sizedCover(it, 160) },
             contentDescription = null,
             modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp)),
             contentScale = ContentScale.Crop,

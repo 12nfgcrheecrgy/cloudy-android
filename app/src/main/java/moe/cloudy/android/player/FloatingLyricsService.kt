@@ -49,7 +49,11 @@ class FloatingLyricsService : Service() {
         super.onCreate()
         startForeground(NOTIFICATION_ID, buildNotification())
         running.value = true
-        showOverlay()
+        if (!android.provider.Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return
+        }
+        runCatching { showOverlay() }.onFailure { stopSelf() }
         scope.launch {
             (application as CloudyApp).player.state.collect { state ->
                 updateText(state)

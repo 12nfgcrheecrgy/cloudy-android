@@ -185,6 +185,23 @@ object LyricsParser {
 
     fun isPlain(lines: List<Line>): Boolean = lines.isNotEmpty() && lines[0].atMs >= UNTIMED
 
+    /** Whether an LRC says only that there are no lyrics ("暂无歌词"), as the desktop checks. */
+    fun isPlaceholder(lrc: String): Boolean {
+        var text = ""
+        for (raw in lrc.split("\n")) {
+            var line = raw.trim()
+            while (line.startsWith("[")) {
+                val end = line.indexOf(']')
+                if (end < 0) break
+                line = line.substring(end + 1).trim()
+            }
+            if (line.isEmpty()) continue
+            if (text.isNotEmpty()) return false
+            text = line
+        }
+        return text.isEmpty() || text == "暂无歌词"
+    }
+
     /** The lines of lyrics a file carries: timed when they have LRC times, else plain. */
     fun fromText(text: String): List<Line> {
         val trimmed = text.trim().replace("\r\n", "\n")

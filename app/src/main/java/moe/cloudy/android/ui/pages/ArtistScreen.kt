@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import moe.cloudy.android.ui.components.sizedCover
 import moe.cloudy.android.data.netease.ArtistProfile
 import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.netease.Track
@@ -88,7 +89,7 @@ fun ArtistScreen(
                     ) {
                         AsyncImage(
                             model = (a.picUrl.ifEmpty { a.avatar }).takeIf { it.isNotEmpty() }
-                                ?.let { "$it?param=192y192" },
+                                ?.let { sizedCover(it, 192) },
                             contentDescription = null,
                             modifier = Modifier.size(96.dp).clip(CircleShape),
                             contentScale = ContentScale.Crop,

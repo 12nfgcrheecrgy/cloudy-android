@@ -31,6 +31,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import moe.cloudy.android.ui.components.sizedCover
 import moe.cloudy.android.data.netease.AlbumProfile
 import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.netease.Track
@@ -89,7 +90,7 @@ fun AlbumScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         AsyncImage(
-                            model = a.picUrl.takeIf { it.isNotEmpty() }?.let { "$it?param=192y192" },
+                            model = a.picUrl.takeIf { it.isNotEmpty() }?.let { sizedCover(it, 192) },
                             contentDescription = null,
                             modifier = Modifier.size(96.dp).clip(RoundedCornerShape(8.dp)),
                             contentScale = ContentScale.Crop,

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -57,7 +58,7 @@ fun DownloadsPage(
         },
     ) { padding ->
         LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
-            val running = active.values.filter { it.phase != DownloadStatus.Phase.DONE }
+            val running = active.entries.filter { it.value.phase != DownloadStatus.Phase.DONE }
             if (running.isNotEmpty()) {
                 item {
                     Text(
@@ -67,9 +68,10 @@ fun DownloadsPage(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
-                items(running.size) { index ->
-                    val status = running[index]
-                    DownloadProgressRow(status)
+                items(running, key = { it.key }) { entry ->
+                    DownloadProgressRow(entry.value, onRetry = {
+                        entry.value.track?.let { download.retry(it) }
+                    })
                 }
             }
             item {
@@ -108,7 +110,7 @@ fun DownloadsPage(
 }
 
 @Composable
-private fun DownloadProgressRow(status: DownloadStatus) {
+private fun DownloadProgressRow(status: DownloadStatus, onRetry: () -> Unit) {
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -131,6 +133,9 @@ private fun DownloadProgressRow(status: DownloadStatus) {
                 progress = { status.progress },
                 modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
             )
+        }
+        if (status.phase == DownloadStatus.Phase.FAILED && status.track != null) {
+            TextButton(onClick = onRetry) { Text("重试") }
         }
     }
 }

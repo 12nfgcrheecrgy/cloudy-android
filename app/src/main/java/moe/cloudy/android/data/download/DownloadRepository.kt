@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.netease.Track
@@ -31,6 +32,7 @@ data class DownloadStatus(
     val phase: Phase,
     val progress: Float = 0f,
     val error: String? = null,
+    val track: Track? = null,
 ) {
     enum class Phase { WAITING, DOWNLOADING, DONE, FAILED }
 }
@@ -40,7 +42,11 @@ data class DownloadStatus(
  * lyrics and cover beside them, as the desktop downloads a song with its
  * tags. A download that fails keeps its error to try again.
  */
-class DownloadRepository(private val context: Context, private val netease: NeteaseClient) {
+class DownloadRepository(
+    private val context: Context,
+    private val netease: NeteaseClient,
+    private val level: () -> String = { "exhigh" },
+) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val http = OkHttpClient.Builder().build()
@@ -53,11 +59,14 @@ class DownloadRepository(private val context: Context, private val netease: Nete
 
     private val queue = ArrayDeque<Track>()
     private var running = false
+    private val saveMutex = kotlinx.coroutines.sync.Mutex()
 
     fun enqueue(track: Track) {
+        // A file removed outside the app is not a download any more.
+        _downloaded.update { list -> list.filter { File(it.path).exists() } }
         if (_downloaded.value.any { it.track.id == track.id }) return
-        if (_active.value[track.id]?.phase?.let { it != DownloadStatus.Phase.FAILED } == true) return
-        _active.update { it + (track.id to DownloadStatus(DownloadStatus.Phase.WAITING)) }
+        if (_active.value.containsKey(track.id)) return
+        _active.update { it + (track.id to DownloadStatus(DownloadStatus.Phase.WAITING, track = track)) }
         queue.addLast(track)
         if (!running) scope.launch { drain() }
     }
@@ -67,13 +76,14 @@ class DownloadRepository(private val context: Context, private val netease: Nete
         enqueue(track)
     }
 
-    /** Deletes a downloaded song and its files. */
+    /** Deletes a downloaded song and its files, and forgets its task. */
     fun remove(song: DownloadedSong) {
+        _active.update { it - song.track.id }
         scope.launch(Dispatchers.IO) {
             val file = File(song.path)
             file.delete()
-            sidecar(file, "lrc")?.delete()
-            sidecar(file, "jpg")?.delete()
+            sidecar(file, "lrc").delete()
+            sidecar(file, "jpg").delete()
             _downloaded.update { it.filterNot { d -> d.track.id == song.track.id } }
             save()
         }
@@ -92,11 +102,11 @@ class DownloadRepository(private val context: Context, private val netease: Nete
     }
 
     private fun downloadOne(track: Track) {
-        _active.update { it + (track.id to DownloadStatus(DownloadStatus.Phase.DOWNLOADING)) }
+        _active.update { it + (track.id to (it[track.id]?.copy(phase = DownloadStatus.Phase.DOWNLOADING) ?: DownloadStatus(DownloadStatus.Phase.DOWNLOADING, track = track))) }
         try {
-            val stream = runBlockingCall { netease.songURL(track.id, "exhigh") }
+            val stream = runBlockingCall { netease.songURL(track.id, level()) }
             val dir = downloadDir()
-            dir.mkdirs()
+            if (!dir.exists() && !dir.mkdirs()) throw java.io.IOException("无法创建下载目录")
             val ext = when (stream.type) {
                 "flac" -> "flac"
                 "wav" -> "wav"
@@ -107,56 +117,66 @@ class DownloadRepository(private val context: Context, private val netease: Nete
             // Lyrics and cover live beside the song, as the desktop writes them.
             runCatching {
                 val texts = runBlockingCall { netease.lyrics(track.id) }
-                sidecar(file, "lrc")?.writeText(texts.lrc)
+                if (!moe.cloudy.android.lyrics.LyricsParser.isPlaceholder(texts.lrc)) {
+                    sidecar(file, "lrc").writeText(texts.lrc)
+                }
             }
             runCatching {
                 val cover = nameCover(track)
-                if (cover.isNotEmpty()) {
-                    val coverFile = sidecar(file, "jpg") ?: return@runCatching
-                    downloadTo(cover, coverFile)
-                }
+                if (cover.isNotEmpty()) downloadTo(cover, sidecar(file, "jpg"))
             }
-            _active.update { it + (track.id to DownloadStatus(DownloadStatus.Phase.DONE, 1f)) }
             _downloaded.update {
                 it + DownloadedSong(track = track.copy(localPath = file.path), path = file.path, sizeBytes = file.length(), at = System.currentTimeMillis())
             }
+            _active.update { it - track.id }
             save()
         } catch (e: Exception) {
-            _active.update { it + (track.id to DownloadStatus(DownloadStatus.Phase.FAILED, error = e.message ?: "下载失败")) }
+            _active.update { it + (track.id to (it[track.id]?.copy(phase = DownloadStatus.Phase.FAILED, error = e.message ?: "下载失败") ?: DownloadStatus(DownloadStatus.Phase.FAILED, error = e.message ?: "下载失败", track = track))) }
         }
     }
 
     private fun downloadTo(url: String, target: File, trackId: Long? = null) {
         val req = Request.Builder().url(url).build()
-        http.newCall(req).execute().use { res ->
-            val body = res.body ?: throw java.io.IOException("empty response")
-            val total = body.contentLength()
-            body.byteStream().use { input ->
-                target.outputStream().use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    var copied = 0L
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        copied += n
-                        if (trackId != null && total > 0) {
-                            val progress = (copied.toFloat() / total).coerceIn(0f, 1f)
-                            _active.update { map ->
-                                val cur = map[trackId] ?: return@update map
-                                map + (trackId to cur.copy(progress = progress))
+        val part = File(target.parentFile, target.name + ".part")
+        try {
+            http.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) throw java.io.IOException("HTTP ${res.code}")
+                val body = res.body ?: throw java.io.IOException("empty response")
+                val total = body.contentLength()
+                body.byteStream().use { input ->
+                    part.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        var copied = 0L
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            copied += n
+                            if (trackId != null && total > 0) {
+                                val progress = (copied.toFloat() / total).coerceIn(0f, 1f)
+                                _active.update { map ->
+                                    val cur = map[trackId] ?: return@update map
+                                    map + (trackId to cur.copy(progress = progress))
+                                }
                             }
                         }
                     }
                 }
             }
+            if (!part.renameTo(target)) {
+                part.copyTo(target, overwrite = true)
+                part.delete()
+            }
+        } catch (e: Exception) {
+            part.delete()
+            throw e
         }
     }
 
     private fun nameCover(track: Track): String {
         val pic = track.album.picUrl
         if (pic.isEmpty()) return ""
-        return "$pic?param=600y600"
+        return moe.cloudy.android.data.netease.secureUrl(pic) + "?param=600y600"
     }
 
     private fun downloadDir(): File =
@@ -185,25 +205,29 @@ class DownloadRepository(private val context: Context, private val netease: Nete
     private fun readSaved(): List<DownloadedSong> = runCatching {
         val f = downloadsFile()
         if (!f.exists()) return emptyList()
-        @Suppress("UNCHECKED_CAST")
         json.decodeFromString(
             kotlinx.serialization.builtins.ListSerializer(DownloadedSong.serializer()),
             f.readText(),
-        )
+        ).filter { File(it.path).exists() }
     }.getOrDefault(emptyList())
 
     private fun save() {
         scope.launch(Dispatchers.IO) {
-            runCatching {
-                val f = downloadsFile()
-                val tmp = File(f.parentFile, f.name + ".tmp")
-                tmp.writeText(
-                    json.encodeToString(
-                        kotlinx.serialization.builtins.ListSerializer(DownloadedSong.serializer()),
-                        _downloaded.value,
-                    ),
-                )
-                tmp.renameTo(f)
+            saveMutex.withLock {
+                runCatching {
+                    val f = downloadsFile()
+                    val tmp = File(f.parentFile, f.name + ".tmp")
+                    tmp.writeText(
+                        json.encodeToString(
+                            kotlinx.serialization.builtins.ListSerializer(DownloadedSong.serializer()),
+                            _downloaded.value,
+                        ),
+                    )
+                    if (!tmp.renameTo(f)) {
+                        tmp.copyTo(f, overwrite = true)
+                        tmp.delete()
+                    }
+                }
             }
         }
     }

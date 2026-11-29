@@ -54,7 +54,7 @@ class CloudyApp : Application() {
         player = PlayerRepository(this, netease, initialLevel)
         player.connect()
         localLibrary = LocalLibrary(this)
-        download = DownloadRepository(this, netease)
+        download = DownloadRepository(this, netease) { player.state.value.level }
         recognizer = Recognizer(this)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         sleepTimer = SleepTimer(scope) { player.pause() }

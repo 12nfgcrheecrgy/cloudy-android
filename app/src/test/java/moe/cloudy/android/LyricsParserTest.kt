@@ -61,6 +61,15 @@ class LyricsParserTest {
     }
 
     @Test
+    fun placeholderLyricsAreNotLyrics() {
+        assertTrue(LyricsParser.isPlaceholder(""))
+        assertTrue(LyricsParser.isPlaceholder("[00:00.00]暂无歌词"))
+        assertTrue(LyricsParser.isPlaceholder("[00:00.00]暂无歌词\n[00:01.00]"))
+        assertFalse(LyricsParser.isPlaceholder("[00:00.00]作词 : 某人\n[00:01.00]故事的小黄花"))
+        assertFalse(LyricsParser.isPlaceholder("[00:00.00]我说：你好"))
+    }
+
+    @Test
     fun fromTextKeepsStanzaBreaks() {
         val timed = LyricsParser.fromText("[00:01.00]一\r\n[00:02.00]二")
         assertEquals(2, timed.size)

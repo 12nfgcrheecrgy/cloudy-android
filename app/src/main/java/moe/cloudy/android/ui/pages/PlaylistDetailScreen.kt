@@ -85,7 +85,7 @@ fun PlaylistDetailScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         AsyncImage(
-                            model = p.cover,
+                            model = moe.cloudy.android.data.netease.secureUrl(p.cover),
                             contentDescription = null,
                             modifier = Modifier.size(96.dp).clip(RoundedCornerShape(8.dp)),
                             contentScale = ContentScale.Crop,

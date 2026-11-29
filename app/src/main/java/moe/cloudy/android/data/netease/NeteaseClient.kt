@@ -21,6 +21,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import moe.cloudy.android.lyrics.LyricsParser
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
@@ -37,6 +38,35 @@ import java.util.concurrent.TimeUnit
 const val API_BASE = "https://music.163.com"
 const val USER_AGENT =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
+
+/** NetEase answers some addresses over http; the app only speaks https. */
+fun secureUrl(url: String): String =
+    if (url.startsWith("http://")) "https://" + url.removePrefix("http://") else url
+
+/** A cookie of the site's own, not a domainless builder (which OkHttp rejects). */
+internal fun sessionCookie(name: String, value: String): Cookie =
+    Cookie.Builder().name(name).value(value).domain("music.163.com").path("/").build()
+
+/** Reads a pasted Cookie header or a MUSIC_U value, keeping only the session. */
+internal fun parseSessionCookie(text: String): List<Cookie>? {
+    var t = text.trim()
+    if (t.startsWith("Cookie:", ignoreCase = true)) t = t.substringAfter(":").trim()
+    t = t.trim('"', '\'')
+    if (!t.contains('=')) {
+        if (t.isEmpty() || t.any { it == ';' || it.isWhitespace() }) return null
+        return listOf(sessionCookie("MUSIC_U", t))
+    }
+    var music = false
+    val cookies = mutableListOf<Cookie>()
+    for (part in t.split(';', '\n', '\r')) {
+        val name = part.substringBefore("=", "").trim()
+        val value = part.substringAfter("=", "").trim().trim('"')
+        if ((name != "MUSIC_U" && name != "__csrf") || value.isEmpty()) continue
+        if (name == "MUSIC_U") music = true
+        cookies.add(sessionCookie(name, value))
+    }
+    return if (music) cookies else null
+}
 
 /** Stream levels, from the lowest. */
 val LEVELS = listOf("standard", "higher", "exhigh", "lossless", "hires", "jymaster")
@@ -112,7 +142,7 @@ class SessionCookieJar(private val store: SessionStore) : CookieJar {
                 val name = part.substringBefore("=", "").trim()
                 val value = part.substringAfter("=", "").trim()
                 if (name.isNotEmpty() && value.isNotEmpty() && name in SESSION_COOKIES) {
-                    cookies.add(Cookie.Builder().name(name).value(value).path("/").build())
+                    cookies.add(sessionCookie(name, value))
                 }
             }
         }
@@ -173,6 +203,13 @@ class NeteaseClient(context: Context) {
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
+    // The eapi carries its cookies by hand: a jar would overwrite the header
+    // with the site's cookies, as the desktop's separate client avoids.
+    private val plainHttp = OkHttpClient.Builder()
+        .connectTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build()
+
     val hasSession: Boolean get() = jar.hasSession()
 
     suspend fun restoreSession(): Boolean = jar.hasSession()
@@ -210,11 +247,11 @@ class NeteaseClient(context: Context) {
 
     /** Signs in with the session cookie copied from a browser signed in at music.163.com. */
     suspend fun importCookie(text: String): Profile {
-        val cookies = parseCookie(text) ?: throw NeteaseException("netease: cookie holds no live session")
+        val cookies = parseSessionCookie(text) ?: throw NeteaseException("这份 Cookie 里没有 MUSIC_U")
         jar.saveFromResponse("$API_BASE/".toHttpUrl(), cookies)
         val profile = account() ?: run {
             logout()
-            throw NeteaseException("netease: cookie holds no live session")
+            throw NeteaseException("这份 Cookie 已失效")
         }
         jar.saveSession()
         return profile
@@ -222,6 +259,9 @@ class NeteaseClient(context: Context) {
 
     /** Keeps the login cookies of the jar, once a QR login confirmed. */
     fun saveSession() = jar.saveSession()
+
+    /** Forgets the session locally, without asking NetEase to end it. */
+    fun forgetSession() = jar.clear()
 
     /** Returns whose the session is, or null when nobody is signed in. */
     suspend fun account(): Profile? {
@@ -244,7 +284,7 @@ class NeteaseClient(context: Context) {
                     .header("Cookie", cookieHeader)
                     .post(ByteArray(0).toRequestBody())
                     .build()
-                http.newCall(req).execute().close()
+                plainHttp.newCall(req).execute().close()
             }
         }
     }
@@ -264,7 +304,9 @@ class NeteaseClient(context: Context) {
                     "/api/user/playlist",
                     mapOf("uid" to uid.toString(), "limit" to "200", "offset" to (page * 200).toString()),
                 )
-            } catch (e: NeteaseException) {
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 if (page > 0) break else throw e
             }
             val lists = root.jsonObject["playlist"]?.jsonArray
@@ -466,7 +508,7 @@ class NeteaseClient(context: Context) {
         val o = root.jsonObject
         val code = o["code"]?.jsonPrimitive?.intOrNull ?: 0
         if (code != 200) throw NeteaseException("netease: cloud delete: code $code", code)
-        val succ = o["succIds"]?.jsonArray ?: return ids
+        val succ = o["succIds"] as? JsonArray ?: return ids
         return succ.mapNotNull { it.jsonPrimitive.contentOrNull?.toLongOrNull() }
     }
 
@@ -495,14 +537,7 @@ class NeteaseClient(context: Context) {
     /** The charts, each with its top songs. */
     suspend fun charts(): List<Chart> {
         val root = get("/api/toplist/detail")
-        return root.jsonObject["list"]?.jsonArray?.map { element ->
-            val o = element.jsonObject
-            val playlist = json.decodeFromJsonElement(Playlist.serializer(), o)
-            val lines = o["tracks"]?.jsonArray?.map {
-                json.decodeFromJsonElement(ChartLine.serializer(), it)
-            } ?: emptyList()
-            Chart(playlist.copy(tracks = emptyList()), lines)
-        } ?: emptyList()
+        return root.jsonObject["list"]?.jsonArray?.map { decodeChart(json, it) } ?: emptyList()
     }
 
     /** The playlists the home page recommends. */
@@ -593,6 +628,8 @@ class NeteaseClient(context: Context) {
             // while the web player still serves it; fall back there.
             try {
                 return webSongURL(id, level)
+            } catch (web: kotlinx.coroutines.CancellationException) {
+                throw web
             } catch (web: Exception) {
                 if (web is StreamException && (web.code == 404 || web.code == -1)) throw web
             }
@@ -609,6 +646,8 @@ class NeteaseClient(context: Context) {
         }
         val root = try {
             eapiPost("/api/song/enhance/player/url/v1", data)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             throw StreamException(0, cause = e)
         }
@@ -650,7 +689,7 @@ class NeteaseClient(context: Context) {
         val gain = d["gain"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: 0.0
         val peak = d["peak"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: 0.0
         return Stream(
-            url = url,
+            url = secureUrl(url),
             size = d["size"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0,
             type = type,
             level = if (served in LEVELS) served else level,
@@ -693,7 +732,7 @@ class NeteaseClient(context: Context) {
         var lrc = web?.let { lyricField(it, "lrc") } ?: ""
         var translation = web?.let { lyricField(it, "tlyric") } ?: ""
         var roman = web?.let { lyricField(it, "romalrc") } ?: ""
-        val yrc = words?.let { lyricField(it, "yrc") } ?: ""
+        var yrc = words?.let { lyricField(it, "yrc") } ?: ""
         if (lrc.isEmpty() && words != null) lrc = lyricField(words, "lrc")
         if (translation.isEmpty() && words != null) translation = lyricField(words, "tlyric")
         if (roman.isEmpty() && words != null) roman = lyricField(words, "romalrc")
@@ -705,7 +744,61 @@ class NeteaseClient(context: Context) {
             val yr = lyricField(words, "yromlrc")
             if (yr.isNotEmpty()) roman = yr
         }
+        // None in the catalog: a song of the listener's cloud drive may have
+        // its own there, as the desktop falls back.
+        if (LyricsParser.isPlaceholder(lrc) && yrc.isEmpty()) {
+            lrc = ""
+            translation = ""
+            roman = ""
+            runCatching { cloudLyrics(id) }.onSuccess { (cl, cy) ->
+                lrc = cl
+                yrc = cy
+            }
+        }
         return LyricTexts(lrc = lrc, translation = translation, yrc = yrc, roman = roman)
+    }
+
+    /** The lyrics the listener's cloud drive keeps for a song, line- and word-timed. */
+    private suspend fun cloudLyrics(id: Long): Pair<String, String> {
+        val uid = account()?.userId ?: return "" to ""
+        val root = eapiPost(
+            "/api/cloud/lyric/get",
+            buildJsonObject {
+                put("userId", uid)
+                put("songId", id)
+                put("lv", -1)
+                put("kv", -1)
+            },
+        )
+        val o = root.jsonObject
+        val code = o["code"]?.jsonPrimitive?.intOrNull ?: 0
+        if (code != 0 && code != 200) return "" to ""
+        val lrc = o["lrc"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val krc = o["krc"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        return (if (LyricsParser.isPlaceholder(lrc)) "" else lrc) to krcToYRC(krc)
+    }
+
+    /** KRC's plain lines become YRC: each word's start counted from the song's start. */
+    private fun krcToYRC(krc: String): String {
+        val t = krc.trim()
+        if (t.isEmpty() || !t.startsWith("[")) return ""
+        val lineRe = Regex("""^\[(\d+),(\d+)\](.*)$""")
+        val wordRe = Regex("""<(\d+),(\d+),\d+>([^<]*)""")
+        val b = StringBuilder()
+        for (raw in t.split("\n")) {
+            val m = lineRe.find(raw.trim()) ?: continue
+            val start = m.groupValues[1].toLongOrNull() ?: 0
+            val words = wordRe.findAll(m.groupValues[3]).toList()
+            if (words.isEmpty()) continue
+            b.append("[").append(m.groupValues[1]).append(",").append(m.groupValues[2]).append("]")
+            for (w in words) {
+                val off = w.groupValues[1].toLongOrNull() ?: 0
+                b.append("(").append(start + off).append(",").append(w.groupValues[2]).append(",0)")
+                    .append(w.groupValues[4])
+            }
+            b.append("\n")
+        }
+        return b.toString()
     }
 
     // ---- questions ----
@@ -719,8 +812,7 @@ class NeteaseClient(context: Context) {
             .header("User-Agent", USER_AGENT)
             .header("Referer", "$API_BASE/")
             .build()
-        val body = execute(req)
-        val root = json.parseToJsonElement(body)
+        val root = parseBody(path, execute(req))
         checkApiCode(path, root)
         return root
     }
@@ -741,14 +833,40 @@ class NeteaseClient(context: Context) {
             .header("Content-Type", "application/x-www-form-urlencoded")
             .post(form.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
             .build()
-        return json.parseToJsonElement(execute(req))
+        val body = withContext(Dispatchers.IO) {
+            plainHttp.newCall(req).execute().use { res ->
+                // Keep what the answer sets for the site, whichever host set it.
+                val set = res.headers("Set-Cookie")
+                if (set.isNotEmpty()) {
+                    val parsed = set.mapNotNull { Cookie.parse(req.url, it) }
+                    if (parsed.isNotEmpty()) jar.saveFromResponse("$API_BASE/".toHttpUrl(), parsed)
+                }
+                val text = res.body?.string().orEmpty()
+                if (!res.isSuccessful) {
+                    throw NeteaseException("netease: $path: HTTP ${res.code}", res.code)
+                }
+                text
+            }
+        }
+        return parseBody(path, body)
     }
 
     private suspend fun execute(req: Request): String = withContext(Dispatchers.IO) {
         http.newCall(req).execute().use { res ->
-            res.body?.string().orEmpty()
+            val body = res.body?.string().orEmpty()
+            if (!res.isSuccessful) {
+                throw NeteaseException("netease: ${req.url.encodedPath}: HTTP ${res.code}", res.code)
+            }
+            body
         }
     }
+
+    private fun parseBody(path: String, body: String): JsonElement =
+        try {
+            json.parseToJsonElement(body)
+        } catch (e: Exception) {
+            throw NeteaseException("netease: $path: 响应不是 JSON", cause = e)
+        }
 
     private fun checkApiCode(path: String, root: JsonElement) {
         val code = root.jsonObject["code"]?.jsonPrimitive?.intOrNull ?: 200
@@ -792,24 +910,20 @@ class NeteaseClient(context: Context) {
             URLEncoder.encode(k, "UTF-8") + "=" + URLEncoder.encode(v, "UTF-8")
         }
 
-    private fun parseCookie(text: String): List<Cookie>? {
-        var t = text.trim()
-        if (t.startsWith("Cookie:", ignoreCase = true)) t = t.substringAfter(":").trim()
-        t = t.trim('"', '\'')
-        if (!t.contains('=')) {
-            if (t.isEmpty() || t.any { it == ';' || it.isWhitespace() }) return null
-            return listOf(Cookie.Builder().name("MUSIC_U").value(t).path("/").build())
-        }
-        var music = false
-        val cookies = mutableListOf<Cookie>()
-        for (part in t.split(';', '\n', '\r')) {
-            val name = part.substringBefore("=", "").trim()
-            val value = part.substringAfter("=", "").trim().trim('"')
-            if (name != "MUSIC_U" && name != "__csrf" || value.isEmpty()) continue
-            if (name == "MUSIC_U") music = true
-            cookies.add(Cookie.Builder().name(name).value(value).path("/").build())
-        }
-        return if (music) cookies else null
-    }
 
+
+}
+
+/**
+ * A chart element: its playlist without the Track list (a chart's "tracks"
+ * are ChartLine previews, which the desktop's struct keeps apart too).
+ */
+internal fun decodeChart(json: Json, element: JsonElement): Chart {
+    val o = element.jsonObject
+    val playlistJson = JsonObject(o.filterKeys { it != "tracks" })
+    val playlist = json.decodeFromJsonElement(Playlist.serializer(), playlistJson)
+    val lines = o["tracks"]?.jsonArray?.map {
+        json.decodeFromJsonElement(ChartLine.serializer(), it)
+    } ?: emptyList()
+    return Chart(playlist.copy(tracks = emptyList()), lines)
 }

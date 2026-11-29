@@ -42,6 +42,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import coil.compose.AsyncImage
+import moe.cloudy.android.ui.components.sizedCover
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
@@ -102,26 +103,30 @@ fun CloudyNavHost(app: CloudyApp) {
 
     Scaffold(
         bottomBar = {
-            if (currentRoute != null && currentRoute in topLevelRoutes) {
+            // The playing bar stays on detail pages too; the tabs only on the
+            // top-level ones. The player page has its own full layout.
+            if (currentRoute != ROUTE_PLAYER) {
                 val playerState by app.player.state.collectAsStateWithLifecycle()
                 Column(modifier = Modifier.navigationBarsPadding()) {
                     MiniPlayer(
                         state = playerState,
-                        onClick = { navController.navigate(ROUTE_PLAYER) },
+                        onClick = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
                         onToggle = { app.player.toggle() },
                     )
-                    CloudyBottomBar(
-                        currentRoute = currentRoute,
-                        onSelect = { dest ->
-                            navController.navigate(dest.route) {
-                                popUpTo(navController.graph.findStartDestination().id) {
-                                    saveState = true
+                    if (currentRoute != null && currentRoute in topLevelRoutes) {
+                        CloudyBottomBar(
+                            currentRoute = currentRoute,
+                            onSelect = { dest ->
+                                navController.navigate(dest.route) {
+                                    popUpTo(navController.graph.findStartDestination().id) {
+                                        saveState = true
+                                    }
+                                    launchSingleTop = true
+                                    restoreState = true
                                 }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
                 }
             }
         },
@@ -136,7 +141,7 @@ fun CloudyNavHost(app: CloudyApp) {
                     netease = app.netease,
                     account = app.account,
                     player = app.player,
-                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
                     onOpenRecent = { navController.navigate(ROUTE_RECENT) },
                     onOpenPlaylist = { id -> navController.navigate(playlistRoute(id)) },
                 )
@@ -152,7 +157,7 @@ fun CloudyNavHost(app: CloudyApp) {
                 SearchPage(
                     netease = app.netease,
                     player = app.player,
-                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
                     onOpenPlaylist = { id -> navController.navigate(playlistRoute(id)) },
                     onOpenAlbum = { id -> navController.navigate(albumRoute(id)) },
                     onOpenArtist = { id -> navController.navigate(artistRoute(id)) },
@@ -196,7 +201,7 @@ fun CloudyNavHost(app: CloudyApp) {
                     player = app.player,
                     playlistId = id,
                     onBack = { navController.popBackStack() },
-                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
                 )
             }
             composable(
@@ -209,7 +214,7 @@ fun CloudyNavHost(app: CloudyApp) {
                     player = app.player,
                     albumId = id,
                     onBack = { navController.popBackStack() },
-                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
                 )
             }
             composable(
@@ -222,7 +227,7 @@ fun CloudyNavHost(app: CloudyApp) {
                     player = app.player,
                     artistId = id,
                     onBack = { navController.popBackStack() },
-                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
                 )
             }
             composable(ROUTE_RECENT) {
@@ -230,7 +235,7 @@ fun CloudyNavHost(app: CloudyApp) {
                     netease = app.netease,
                     player = app.player,
                     onBack = { navController.popBackStack() },
-                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
                 )
             }
             composable(ROUTE_CLOUD) {
@@ -238,7 +243,7 @@ fun CloudyNavHost(app: CloudyApp) {
                     netease = app.netease,
                     player = app.player,
                     onBack = { navController.popBackStack() },
-                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
                 )
             }
             composable(ROUTE_LOCAL) {
@@ -246,7 +251,7 @@ fun CloudyNavHost(app: CloudyApp) {
                     library = app.localLibrary,
                     player = app.player,
                     onBack = { navController.popBackStack() },
-                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
                 )
             }
             composable(ROUTE_DOWNLOADS) {
@@ -254,7 +259,7 @@ fun CloudyNavHost(app: CloudyApp) {
                     download = app.download,
                     player = app.player,
                     onBack = { navController.popBackStack() },
-                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
                 )
             }
             composable(ROUTE_PODCASTS) {
@@ -274,7 +279,7 @@ fun CloudyNavHost(app: CloudyApp) {
                     player = app.player,
                     podcastId = id,
                     onBack = { navController.popBackStack() },
-                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
                 )
             }
             composable(ROUTE_RECOGNIZE) {
@@ -282,7 +287,7 @@ fun CloudyNavHost(app: CloudyApp) {
                     recognizer = app.recognizer,
                     player = app.player,
                     onBack = { navController.popBackStack() },
-                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
                 )
             }
             composable(ROUTE_PLAYER) {
@@ -352,7 +357,7 @@ private fun MiniPlayer(state: PlayerState, onClick: () -> Unit, onToggle: () -> 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(
-            model = track.album.picUrl.takeIf { it.isNotEmpty() }?.let { "$it?param=100y100" },
+            model = track.album.picUrl.takeIf { it.isNotEmpty() }?.let { sizedCover(it, 100) },
             contentDescription = null,
             modifier = Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)),
             contentScale = ContentScale.Crop,

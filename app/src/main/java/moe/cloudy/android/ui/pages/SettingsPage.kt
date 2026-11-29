@@ -3,6 +3,8 @@ package moe.cloudy.android.ui.pages
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -94,7 +96,7 @@ fun SettingsPage(settings: SettingsRepository, sleepTimer: SleepTimer, onBack: (
             )
         },
     ) { padding ->
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+        Column(modifier = Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState())) {
             Text(
                 "界面",
                 style = MaterialTheme.typography.labelLarge,
@@ -173,7 +175,8 @@ fun SettingsPage(settings: SettingsRepository, sleepTimer: SleepTimer, onBack: (
                     }
                 }
                 SettingRow("低音增强") {
-                    var local by remember { mutableStateOf(current.bassDb.toFloat()) }
+                    var local by remember { mutableStateOf(current.bassDb.coerceIn(0, 12).toFloat()) }
+                    androidx.compose.runtime.LaunchedEffect(current.bassDb) { local = current.bassDb.coerceIn(0, 12).toFloat() }
                     androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                         Slider(
                             value = local,
@@ -181,7 +184,7 @@ fun SettingsPage(settings: SettingsRepository, sleepTimer: SleepTimer, onBack: (
                             onValueChangeFinished = {
                                 scope.launch { settings.setBassDb(local.toInt()) }
                             },
-                            valueRange = -12f..12f,
+                            valueRange = 0f..12f,
                             modifier = Modifier.width(160.dp),
                         )
                         Text("${local.toInt()} dB", style = MaterialTheme.typography.bodySmall)
@@ -191,7 +194,7 @@ fun SettingsPage(settings: SettingsRepository, sleepTimer: SleepTimer, onBack: (
 
             SettingRow("定时关闭") {
                 var expanded by remember { mutableStateOf(false) }
-                var chosen by remember { mutableStateOf(0) }
+                val chosen by sleepTimer.minutes.collectAsStateWithLifecycle()
                 Box {
                     androidx.compose.material3.TextButton(onClick = { expanded = true }) {
                         Text(if (chosen == 0) "未开启" else "${chosen} 分钟后暂停")
@@ -203,7 +206,6 @@ fun SettingsPage(settings: SettingsRepository, sleepTimer: SleepTimer, onBack: (
                                 DropdownMenuItem(
                                     text = { Text(label) },
                                     onClick = {
-                                        chosen = minutes
                                         if (minutes == 0) sleepTimer.cancel() else sleepTimer.start(minutes)
                                         expanded = false
                                     },

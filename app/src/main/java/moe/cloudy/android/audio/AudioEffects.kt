@@ -50,9 +50,9 @@ object AudioEffects {
         apply()
     }
 
-    /** The bass boost in dB, -12 to 12. */
+    /** The bass boost in dB, 0 to 12: a boost cannot cut. */
     fun chooseBassDb(db: Int) {
-        bassDb = db.coerceIn(-12, 12)
+        bassDb = db.coerceIn(0, 12)
         apply()
     }
 

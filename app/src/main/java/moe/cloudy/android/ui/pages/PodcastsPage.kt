@@ -33,6 +33,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import moe.cloudy.android.ui.components.sizedCover
 import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.netease.Podcast
 
@@ -84,7 +85,7 @@ fun PodcastsPage(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         AsyncImage(
-                            model = pod.picUrl.takeIf { it.isNotEmpty() }?.let { "$it?param=120y120" },
+                            model = pod.picUrl.takeIf { it.isNotEmpty() }?.let { sizedCover(it, 120) },
                             contentDescription = null,
                             modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)),
                             contentScale = ContentScale.Crop,
@@ -168,7 +169,7 @@ fun PodcastDetailPage(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         AsyncImage(
-                            model = pod.picUrl.takeIf { it.isNotEmpty() }?.let { "$it?param=192y192" },
+                            model = pod.picUrl.takeIf { it.isNotEmpty() }?.let { sizedCover(it, 192) },
                             contentDescription = null,
                             modifier = Modifier.size(96.dp).clip(RoundedCornerShape(8.dp)),
                             contentScale = ContentScale.Crop,

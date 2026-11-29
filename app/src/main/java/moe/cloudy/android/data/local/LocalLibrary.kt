@@ -22,7 +22,7 @@ class LocalLibrary(private val context: Context) {
         context.contentResolver.query(
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI,
             projection,
-            null,
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0",
             null,
             "${MediaStore.Audio.Media.TITLE} ASC",
         )?.use { cursor ->

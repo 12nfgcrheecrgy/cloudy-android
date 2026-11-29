@@ -39,7 +39,7 @@ fun rememberCoverColors(url: String): CoverColors? {
     LaunchedEffect(url) {
         if (url.isEmpty()) return@LaunchedEffect
         val request = ImageRequest.Builder(context)
-            .data("$url?param=300y300")
+            .data(sizedCover(url, 300))
             .allowHardware(false)
             .build()
         val result = context.imageLoader.execute(request) as? SuccessResult ?: return@LaunchedEffect
