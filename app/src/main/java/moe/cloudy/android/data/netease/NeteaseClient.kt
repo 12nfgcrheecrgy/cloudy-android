@@ -2,6 +2,8 @@ package moe.cloudy.android.data.netease
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -10,6 +12,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -276,9 +279,130 @@ class NeteaseClient(context: Context) {
         val byId = (root.jsonObject["privileges"]?.jsonArray ?: JsonArray(emptyList()))
             .map { json.decodeFromJsonElement(Privilege.serializer(), it) }
             .associateBy { it.id }
-        return playlist.copy(
-            tracks = playlist.tracks.map { t -> t.copy(privilege = byId[t.id] ?: t.privilege) },
+        var tracks = playlist.tracks.map { t -> t.copy(privilege = byId[t.id] ?: t.privilege) }
+        // Long playlists list only their first tracks in full, the rest by
+        // id: one round of details fills them in, as the desktop does.
+        if (tracks.size < playlist.trackIds.size) {
+            val listed = tracks.mapTo(mutableSetOf()) { it.id }
+            val missing = playlist.trackIds
+                .map { it.id }
+                .filter { it !in listed }
+                .take(10000)
+            val details = runCatching { songDetails(tracks.map { it.id } + missing) }.getOrDefault(emptyList())
+            val byDetail = details.associateBy { it.id }
+            tracks = tracks.map { t -> byDetail[t.id] ?: t }
+            val added = details.filter { it.id !in listed }
+            tracks = (tracks + added).take(10000)
+        }
+        return playlist.copy(tracks = tracks)
+    }
+
+    // ---- search ----
+
+    /** Returns limit of what matches a query, of a type, from offset. */
+    suspend fun search(query: String, type: SearchType, limit: Int = 30, offset: Int = 0): SearchResult {
+        val root = get(
+            "/api/cloudsearch/pc",
+            mapOf(
+                "s" to query,
+                "type" to type.code.toString(),
+                "limit" to limit.toString(),
+                "offset" to offset.toString(),
+                "total" to "true",
+            ),
         )
+        val r = root.jsonObject["result"] as? JsonObject ?: return SearchResult()
+        fun <T> list(key: String, deserializer: kotlinx.serialization.DeserializationStrategy<T>): List<T> =
+            r[key]?.jsonArray?.map { json.decodeFromJsonElement(deserializer, it) } ?: emptyList()
+        fun count(key: String): Int = r[key]?.jsonPrimitive?.intOrNull ?: 0
+        var songs = list("songs", Track.serializer())
+        // Search marks whole catalogues as taken down that the listener may
+        // play: the songs' details say right.
+        songs = withDetailPrivileges(songs)
+        return SearchResult(
+            songs = songs,
+            albums = list("albums", AlbumProfile.serializer()),
+            artists = list("artists", ArtistProfile.serializer()),
+            playlists = list("playlists", Playlist.serializer()),
+            users = list("userprofiles", User.serializer()),
+            total = count("songCount") + count("albumCount") + count("artistCount") +
+                count("playlistCount") + count("userprofileCount"),
+        )
+    }
+
+    // ---- catalog ----
+
+    /** An album with its songs. */
+    suspend fun albumDetail(id: Long): Pair<AlbumProfile, List<Track>> {
+        val root = get("/api/v1/album/$id")
+        val albumJson = root.jsonObject["album"] ?: throw NeteaseException("netease: no album")
+        val album = json.decodeFromJsonElement(AlbumProfile.serializer(), albumJson)
+        val songs = root.jsonObject["songs"]?.jsonArray
+            ?.map { json.decodeFromJsonElement(Track.serializer(), it) } ?: emptyList()
+        return album to withDetailPrivileges(songs)
+    }
+
+    /** An artist with their 50 most popular songs. */
+    suspend fun artistDetail(id: Long): Pair<ArtistProfile, List<Track>> {
+        val root = get("/api/v1/artist/$id")
+        val artistJson = root.jsonObject["artist"] ?: throw NeteaseException("netease: no artist")
+        val artist = json.decodeFromJsonElement(ArtistProfile.serializer(), artistJson)
+        val songs = root.jsonObject["hotSongs"]?.jsonArray
+            ?.map { json.decodeFromJsonElement(Track.serializer(), it) } ?: emptyList()
+        return artist to withDetailPrivileges(songs)
+    }
+
+    /** The charts, each with its top songs. */
+    suspend fun charts(): List<Chart> {
+        val root = get("/api/toplist/detail")
+        return root.jsonObject["list"]?.jsonArray?.map { element ->
+            val o = element.jsonObject
+            val playlist = json.decodeFromJsonElement(Playlist.serializer(), o)
+            val lines = o["tracks"]?.jsonArray?.map {
+                json.decodeFromJsonElement(ChartLine.serializer(), it)
+            } ?: emptyList()
+            Chart(playlist.copy(tracks = emptyList()), lines)
+        } ?: emptyList()
+    }
+
+    /** The playlists the home page recommends. */
+    suspend fun featuredPlaylists(limit: Int): List<Playlist> {
+        val root = get("/api/personalized/playlist", mapOf("limit" to limit.toString()))
+        return root.jsonObject["result"]?.jsonArray?.map {
+            json.decodeFromJsonElement(Playlist.serializer(), it)
+        } ?: emptyList()
+    }
+
+    /** The details of ids, privileges matched: batches of 400, four at once. */
+    suspend fun songDetails(ids: List<Long>): List<Track> = kotlinx.coroutines.coroutineScope {
+        ids.chunked(400).map { batch ->
+            async(Dispatchers.IO) { runCatching { songDetailBatch(batch) }.getOrDefault(emptyList()) }
+        }.awaitAll().flatten()
+    }
+
+    private suspend fun songDetailBatch(ids: List<Long>): List<Track> {
+        val c = buildJsonArray {
+            ids.forEach { add(buildJsonObject { put("id", it) }) }
+        }
+        val root = eapiPost("/api/v3/song/detail", buildJsonObject { put("c", c.toString()) })
+        val code = root.jsonObject["code"]?.jsonPrimitive?.intOrNull ?: 0
+        if (code != 200) throw NeteaseException("netease: song detail: code $code", code)
+        val songs = root.jsonObject["songs"]?.jsonArray
+            ?.map { json.decodeFromJsonElement(Track.serializer(), it) } ?: emptyList()
+        val byId = (root.jsonObject["privileges"]?.jsonArray ?: JsonArray(emptyList()))
+            .map { json.decodeFromJsonElement(Privilege.serializer(), it) }
+            .associateBy { it.id }
+        return songs.map { t -> t.copy(privilege = byId[t.id] ?: t.privilege) }
+    }
+
+    private suspend fun withDetailPrivileges(songs: List<Track>): List<Track> {
+        if (songs.isEmpty()) return songs
+        val details = runCatching { songDetails(songs.map { it.id }) }.getOrDefault(emptyList())
+        val byId = details.associateBy { it.id }
+        return songs.map { s ->
+            val d = byId[s.id] ?: return@map s
+            if (d.privilege != null) s.copy(privilege = d.privilege) else s
+        }
     }
 
     // ---- streams ----
@@ -377,14 +501,51 @@ class NeteaseClient(context: Context) {
 
     // ---- lyrics ----
 
-    /** A track's timed lyrics, their translation and romanization. */
+    /**
+     * A track's timed lyrics, their translation, romanization and word-timed
+     * lyrics (YRC), which only the desktop client's API serves, ported from
+     * the desktop LyricsWithRoman.
+     */
     suspend fun lyrics(id: Long): LyricTexts {
-        val root = get("/api/song/lyric", mapOf("id" to id.toString(), "lv" to "1", "tv" to "-1", "rv" to "-1"))
-        fun field(name: String): String {
+        fun lyricField(root: JsonElement, name: String): String {
             val obj = root.jsonObject[name] as? JsonObject ?: return ""
             return (obj["lyric"] as? JsonPrimitive)?.contentOrNull ?: ""
         }
-        return LyricTexts(lrc = field("lrc"), translation = field("tlyric"), roman = field("romalrc"))
+        val web = runCatching {
+            get("/api/song/lyric", mapOf("id" to id.toString(), "lv" to "1", "tv" to "-1", "rv" to "-1"))
+        }.getOrNull()
+        val words = runCatching {
+            eapiPost(
+                "/api/song/lyric/v1",
+                buildJsonObject {
+                    put("id", id.toString())
+                    put("cp", false)
+                    put("tv", 0)
+                    put("lv", 0)
+                    put("rv", 0)
+                    put("kv", 0)
+                    put("yv", 0)
+                    put("ytv", 0)
+                    put("yrv", 0)
+                },
+            )
+        }.getOrNull()
+        var lrc = web?.let { lyricField(it, "lrc") } ?: ""
+        var translation = web?.let { lyricField(it, "tlyric") } ?: ""
+        var roman = web?.let { lyricField(it, "romalrc") } ?: ""
+        val yrc = words?.let { lyricField(it, "yrc") } ?: ""
+        if (lrc.isEmpty() && words != null) lrc = lyricField(words, "lrc")
+        if (translation.isEmpty() && words != null) translation = lyricField(words, "tlyric")
+        if (roman.isEmpty() && words != null) roman = lyricField(words, "romalrc")
+        // Word-timed lines can have different times from the ordinary LRC;
+        // use the translation paired with them when both are available.
+        if (yrc.isNotEmpty() && words != null) {
+            val yt = lyricField(words, "ytlrc")
+            if (yt.isNotEmpty()) translation = yt
+            val yr = lyricField(words, "yromlrc")
+            if (yr.isNotEmpty()) roman = yr
+        }
+        return LyricTexts(lrc = lrc, translation = translation, yrc = yrc, roman = roman)
     }
 
     // ---- questions ----

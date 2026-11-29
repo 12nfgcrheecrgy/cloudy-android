@@ -36,6 +36,7 @@ import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.netease.Playlist
 import moe.cloudy.android.data.netease.Track
 import moe.cloudy.android.player.PlayerRepository
+import moe.cloudy.android.ui.components.TrackRow
 
 /** 歌单详情：封面、名字与歌曲，点一首就从它开始放。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -108,45 +109,4 @@ fun PlaylistDetailScreen(
             }
         }
     }
-}
-
-@Composable
-private fun TrackRow(track: Track, onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                track.name,
-                style = MaterialTheme.typography.bodyLarge,
-                maxLines = 1,
-                color = if (track.playable) MaterialTheme.colorScheme.onSurface
-                else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                track.artistNames,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-        }
-        Text(
-            formatDuration(track.duration),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-}
-
-/** Milliseconds as m:ss. */
-fun formatDuration(ms: Long): String {
-    if (ms <= 0) return "-:--"
-    val totalSeconds = ms / 1000
-    val minutes = totalSeconds / 60
-    val seconds = totalSeconds % 60
-    return "%d:%02d".format(minutes, seconds)
 }

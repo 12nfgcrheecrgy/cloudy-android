@@ -36,12 +36,3 @@ fun HomePage() {
     PlaceholderPage("首页", "台历：每日推荐、风格推荐、私人雷达、私人 FM（M3）")
 }
 
-@Composable
-fun DiscoveryPage() {
-    PlaceholderPage("发现", "推荐歌单、排行榜（M2）")
-}
-
-@Composable
-fun SearchPage() {
-    PlaceholderPage("搜索", "单曲、歌手、专辑、歌单、播客，输入时给出建议（M2）")
-}

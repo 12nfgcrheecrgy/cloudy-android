@@ -42,12 +42,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import moe.cloudy.android.player.PlayerRepository
+import moe.cloudy.android.ui.components.formatDuration
 
 /** 正在播放：封面、进度、控制与歌词。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -182,15 +186,7 @@ private fun Lyrics(state: moe.cloudy.android.player.PlayerState, modifier: Modif
         itemsIndexed(lines) { index, line ->
             val isCurrent = index == current
             Column(modifier = Modifier.padding(vertical = 6.dp)) {
-                Text(
-                    line.text,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                    color = if (isCurrent) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Start,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                LyricLineText(line = line, positionMs = state.positionMs, isCurrent = isCurrent)
                 if (line.translation.isNotEmpty()) {
                     Text(
                         line.translation,
@@ -212,3 +208,36 @@ private fun coverUrl(url: String): String =
 
 private fun Modifier.aspectRatioSquare(): Modifier =
     this.fillMaxWidth().aspectRatio(1f)
+
+/** A line of lyrics: word by word lit where the line carries word times. */
+@Composable
+private fun LyricLineText(line: moe.cloudy.android.lyrics.Line, positionMs: Long, isCurrent: Boolean) {
+    if (isCurrent && line.timed && line.words.isNotEmpty()) {
+        val lit = MaterialTheme.colorScheme.primary
+        val dim = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+        val text = buildAnnotatedString {
+            for (w in line.words) {
+                withStyle(SpanStyle(color = if (positionMs >= w.startMs) lit else dim)) {
+                    append(w.text)
+                }
+            }
+        }
+        Text(
+            text,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Start,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    } else {
+        Text(
+            line.text,
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+            color = if (isCurrent) MaterialTheme.colorScheme.primary
+            else MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Start,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}

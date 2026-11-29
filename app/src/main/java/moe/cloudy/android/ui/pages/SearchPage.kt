@@ -1,0 +1,213 @@
+package moe.cloudy.android.ui.pages
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import kotlinx.coroutines.launch
+import moe.cloudy.android.data.netease.AlbumProfile
+import moe.cloudy.android.data.netease.ArtistProfile
+import moe.cloudy.android.data.netease.NeteaseClient
+import moe.cloudy.android.data.netease.Playlist
+import moe.cloudy.android.data.netease.SearchResult
+import moe.cloudy.android.data.netease.SearchType
+import moe.cloudy.android.data.netease.Track
+import moe.cloudy.android.player.PlayerRepository
+import moe.cloudy.android.ui.components.TrackRow
+
+/** 搜索：单曲、专辑、歌手、歌单，回车或点按钮搜。 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SearchPage(
+    netease: NeteaseClient,
+    player: PlayerRepository,
+    onOpenPlayer: () -> Unit,
+    onOpenPlaylist: (Long) -> Unit,
+    onOpenAlbum: (Long) -> Unit,
+    onOpenArtist: (Long) -> Unit,
+) {
+    var query by remember { mutableStateOf("") }
+    var type by remember { mutableStateOf(SearchType.SONGS) }
+    var result by remember { mutableStateOf<SearchResult?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var searched by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun submit() {
+        val q = query.trim()
+        if (q.isEmpty()) return
+        loading = true
+        error = null
+        searched = true
+        scope.launch {
+            runCatching { netease.search(q, type, limit = 30) }
+                .onSuccess { result = it }
+                .onFailure { error = it.message ?: "搜索失败" }
+            loading = false
+        }
+    }
+
+    Scaffold(
+        topBar = { TopAppBar(title = { Text("搜索") }) },
+    ) { padding ->
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("搜索歌曲、歌手、专辑、歌单") },
+                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { submit() }),
+            )
+            LazyRow(
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(SearchType.entries) { t ->
+                    FilterChip(
+                        selected = t == type,
+                        onClick = {
+                            type = t
+                            if (searched && query.isNotBlank()) submit()
+                        },
+                        label = { Text(typeLabel(t)) },
+                    )
+                }
+            }
+
+            when {
+                loading -> CircularProgressIndicator(modifier = Modifier.padding(24.dp))
+                error != null -> Text(
+                    error!!,
+                    modifier = Modifier.padding(24.dp),
+                    color = MaterialTheme.colorScheme.error,
+                )
+                result != null -> SearchResults(
+                    result = result!!,
+                    type = type,
+                    player = player,
+                    onOpenPlayer = onOpenPlayer,
+                    onOpenPlaylist = onOpenPlaylist,
+                    onOpenAlbum = onOpenAlbum,
+                    onOpenArtist = onOpenArtist,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchResults(
+    result: SearchResult,
+    type: SearchType,
+    player: PlayerRepository,
+    onOpenPlayer: () -> Unit,
+    onOpenPlaylist: (Long) -> Unit,
+    onOpenAlbum: (Long) -> Unit,
+    onOpenArtist: (Long) -> Unit,
+) {
+    LazyColumn(modifier = Modifier.fillMaxSize()) {
+        when (type) {
+            SearchType.SONGS -> itemsIndexed(result.songs) { index, track ->
+                TrackRow(track, index) {
+                    player.play(result.songs, index)
+                    onOpenPlayer()
+                }
+            }
+            SearchType.ALBUMS -> items(result.albums) { album ->
+                CatalogRow(album.name, album.artists.joinToString(", ") { it.name }, album.picUrl) {
+                    onOpenAlbum(album.id)
+                }
+            }
+            SearchType.ARTISTS -> items(result.artists) { artist ->
+                CatalogRow(artist.name, "歌手", artist.picUrl.ifEmpty { artist.avatar }) {
+                    onOpenArtist(artist.id)
+                }
+            }
+            SearchType.PLAYLISTS -> items(result.playlists) { playlist ->
+                CatalogRow(playlist.name, "${playlist.trackCount} 首", playlist.cover) {
+                    onOpenPlaylist(playlist.id)
+                }
+            }
+            SearchType.USERS -> {
+                // 用户页在 M3 之后
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogRow(title: String, subtitle: String, cover: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AsyncImage(
+            model = cover.takeIf { it.isNotEmpty() }?.let { "$it?param=96y96" },
+            contentDescription = null,
+            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
+            contentScale = ContentScale.Crop,
+        )
+        Column(modifier = Modifier.padding(start = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+private fun typeLabel(type: SearchType): String = when (type) {
+    SearchType.SONGS -> "单曲"
+    SearchType.ALBUMS -> "专辑"
+    SearchType.ARTISTS -> "歌手"
+    SearchType.PLAYLISTS -> "歌单"
+    SearchType.USERS -> "用户"
+}

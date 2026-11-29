@@ -40,6 +40,8 @@ import androidx.compose.material.icons.outlined.Search
 import moe.cloudy.android.CloudyApp
 import moe.cloudy.android.data.netease.Track
 import moe.cloudy.android.player.PlayerState
+import moe.cloudy.android.ui.pages.AlbumScreen
+import moe.cloudy.android.ui.pages.ArtistScreen
 import moe.cloudy.android.ui.pages.DiscoveryPage
 import moe.cloudy.android.ui.pages.HomePage
 import moe.cloudy.android.ui.pages.LoginScreen
@@ -61,8 +63,12 @@ const val ROUTE_SETTINGS = "settings"
 const val ROUTE_LOGIN = "login"
 const val ROUTE_PLAYER = "player"
 const val ROUTE_PLAYLIST = "playlist/{id}"
+const val ROUTE_ALBUM = "album/{id}"
+const val ROUTE_ARTIST = "artist/{id}"
 
 fun playlistRoute(id: Long): String = "playlist/$id"
+fun albumRoute(id: Long): String = "album/$id"
+fun artistRoute(id: Long): String = "artist/$id"
 
 @Composable
 fun CloudyNavHost(app: CloudyApp) {
@@ -109,8 +115,22 @@ fun CloudyNavHost(app: CloudyApp) {
             modifier = Modifier.padding(padding),
         ) {
             composable(CloudyDestination.HOME.route) { HomePage() }
-            composable(CloudyDestination.DISCOVERY.route) { DiscoveryPage() }
-            composable(CloudyDestination.SEARCH.route) { SearchPage() }
+            composable(CloudyDestination.DISCOVERY.route) {
+                DiscoveryPage(
+                    netease = app.netease,
+                    onOpenPlaylist = { id -> navController.navigate(playlistRoute(id)) },
+                )
+            }
+            composable(CloudyDestination.SEARCH.route) {
+                SearchPage(
+                    netease = app.netease,
+                    player = app.player,
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                    onOpenPlaylist = { id -> navController.navigate(playlistRoute(id)) },
+                    onOpenAlbum = { id -> navController.navigate(albumRoute(id)) },
+                    onOpenArtist = { id -> navController.navigate(artistRoute(id)) },
+                )
+            }
             composable(CloudyDestination.MINE.route) {
                 MinePage(
                     account = app.account,
@@ -139,6 +159,32 @@ fun CloudyNavHost(app: CloudyApp) {
                     netease = app.netease,
                     player = app.player,
                     playlistId = id,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                )
+            }
+            composable(
+                ROUTE_ALBUM,
+                arguments = listOf(navArgument("id") { type = NavType.LongType }),
+            ) { entry ->
+                val id = entry.arguments?.getLong("id") ?: return@composable
+                AlbumScreen(
+                    netease = app.netease,
+                    player = app.player,
+                    albumId = id,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                )
+            }
+            composable(
+                ROUTE_ARTIST,
+                arguments = listOf(navArgument("id") { type = NavType.LongType }),
+            ) { entry ->
+                val id = entry.arguments?.getLong("id") ?: return@composable
+                ArtistScreen(
+                    netease = app.netease,
+                    player = app.player,
+                    artistId = id,
                     onBack = { navController.popBackStack() },
                     onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
                 )

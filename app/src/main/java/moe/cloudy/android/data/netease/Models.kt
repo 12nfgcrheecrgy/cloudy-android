@@ -135,3 +135,74 @@ data class Stream(
     val gain: Double = 0.0,
     val peak: Double = 0.0,
 )
+
+/** An album as its page shows it, the desktop AlbumProfile. */
+@Serializable
+data class AlbumProfile(
+    val id: Long = 0,
+    val name: String = "",
+    @SerialName("picUrl") val picUrl: String = "",
+    val mark: Long = 0,
+    val artists: List<Artist> = emptyList(),
+    /** Unix milliseconds. */
+    @SerialName("publishTime") val publishTime: Long = 0,
+    /** How many songs it has. */
+    val size: Int = 0,
+    val description: String = "",
+    /** When the listener saved it, Unix milliseconds; 0 when not saved. */
+    @SerialName("subTime") val subTime: Long = 0,
+)
+
+/** Who an artist is, as their page shows them, the desktop ArtistProfile. */
+@Serializable
+data class ArtistProfile(
+    val id: Long = 0,
+    val name: String = "",
+    /** The square portrait. */
+    @SerialName("img1v1Url") val avatar: String = "",
+    /** The wide picture. */
+    @SerialName("picUrl") val picUrl: String = "",
+    val alias: List<String> = emptyList(),
+    val trans: String = "",
+    @SerialName("briefDesc") val briefDesc: String = "",
+    @SerialName("musicSize") val musicSize: Int = 0,
+    @SerialName("albumSize") val albumSize: Int = 0,
+    val followed: Boolean = false,
+)
+
+/** Someone on NetEase, as their page shows them. */
+@Serializable
+data class User(
+    @SerialName("userId") val userId: Long = 0,
+    val nickname: String = "",
+    @SerialName("avatarUrl") val avatarUrl: String = "",
+    val signature: String = "",
+    val followeds: Int = 0,
+    val follows: Int = 0,
+)
+
+/** A song at the top of a chart: its name and its artist. */
+@Serializable
+data class ChartLine(val first: String = "", val second: String = "")
+
+/** A chart: a playlist with its top songs. */
+data class Chart(val playlist: Playlist, val lines: List<ChartLine> = emptyList())
+
+/** What a search found, of the one type it looked for, and how many in all. */
+data class SearchResult(
+    val songs: List<Track> = emptyList(),
+    val albums: List<AlbumProfile> = emptyList(),
+    val artists: List<ArtistProfile> = emptyList(),
+    val playlists: List<Playlist> = emptyList(),
+    val users: List<User> = emptyList(),
+    val total: Int = 0,
+)
+
+/** What a search looks for, as NetEase codes the type. */
+enum class SearchType(val code: Int) {
+    SONGS(1),
+    ALBUMS(10),
+    ARTISTS(100),
+    PLAYLISTS(1000),
+    USERS(1002),
+}
