@@ -264,3 +264,50 @@ data class CloudDrive(
     val usedBytes: Long = 0,
     val maxBytes: Long = 0,
 )
+
+/** A channel of episodes, which NetEase calls a radio. */
+@Serializable
+data class Podcast(
+    val id: Long = 0,
+    val name: String = "",
+    @SerialName("picUrl") val picUrl: String = "",
+    @SerialName("desc") val description: String = "",
+    val category: String = "",
+    val dj: User = User(),
+    @SerialName("programCount") val programCount: Int = 0,
+    @SerialName("subCount") val subCount: Long = 0,
+    @SerialName("playCount") val playCount: Double = 0.0,
+    /** The listener subscribed. */
+    val subed: Boolean = false,
+    @SerialName("rcmdtext") val rcmdText: String = "",
+    @SerialName("lastProgramName") val lastProgram: String = "",
+)
+
+/** An episode of a podcast. */
+@Serializable
+data class Program(
+    val id: Long = 0,
+    val name: String = "",
+    @SerialName("coverUrl") val coverUrl: String = "",
+    /** Milliseconds. */
+    val duration: Long = 0,
+    /** Unix milliseconds. */
+    @SerialName("createTime") val createTime: Long = 0,
+    val description: String = "",
+    @SerialName("mainSong") val mainSong: Track = Track(id = 0),
+) {
+    /** The episode as it plays: its audio's id, under the episode's name and host. */
+    fun track(pod: Podcast): Track {
+        val cover = coverUrl.ifEmpty { pod.picUrl }
+        return Track(
+            id = mainSong.id,
+            name = name,
+            artists = if (pod.dj.nickname.isNotEmpty()) listOf(Artist(name = pod.dj.nickname)) else emptyList(),
+            album = Album(name = pod.name, picUrl = cover),
+            duration = duration,
+            programId = id,
+            podcastId = pod.id,
+            description = description,
+        )
+    }
+}

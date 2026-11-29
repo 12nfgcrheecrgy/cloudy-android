@@ -42,6 +42,8 @@ import moe.cloudy.android.data.netease.Track
 import moe.cloudy.android.player.PlayerState
 import moe.cloudy.android.ui.pages.AlbumScreen
 import moe.cloudy.android.ui.pages.CloudPage
+import moe.cloudy.android.ui.pages.PodcastDetailPage
+import moe.cloudy.android.ui.pages.PodcastsPage
 import moe.cloudy.android.ui.pages.DownloadsPage
 import moe.cloudy.android.ui.pages.LocalMusicPage
 import moe.cloudy.android.ui.pages.RecognitionPage
@@ -75,6 +77,8 @@ const val ROUTE_CLOUD = "cloud"
 const val ROUTE_LOCAL = "local"
 const val ROUTE_DOWNLOADS = "downloads"
 const val ROUTE_RECOGNIZE = "recognize"
+const val ROUTE_PODCASTS = "podcasts"
+const val ROUTE_PODCAST = "podcast/{id}"
 
 fun playlistRoute(id: Long): String = "playlist/$id"
 fun albumRoute(id: Long): String = "album/$id"
@@ -137,6 +141,7 @@ fun CloudyNavHost(app: CloudyApp) {
                 DiscoveryPage(
                     netease = app.netease,
                     onOpenPlaylist = { id -> navController.navigate(playlistRoute(id)) },
+                    onOpenPodcasts = { navController.navigate(ROUTE_PODCASTS) },
                 )
             }
             composable(CloudyDestination.SEARCH.route) {
@@ -244,6 +249,26 @@ fun CloudyNavHost(app: CloudyApp) {
                 DownloadsPage(
                     download = app.download,
                     player = app.player,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                )
+            }
+            composable(ROUTE_PODCASTS) {
+                PodcastsPage(
+                    netease = app.netease,
+                    onBack = { navController.popBackStack() },
+                    onOpenPodcast = { id -> navController.navigate("podcast/$id") },
+                )
+            }
+            composable(
+                ROUTE_PODCAST,
+                arguments = listOf(navArgument("id") { type = NavType.LongType }),
+            ) { entry ->
+                val id = entry.arguments?.getLong("id") ?: return@composable
+                PodcastDetailPage(
+                    netease = app.netease,
+                    player = app.player,
+                    podcastId = id,
                     onBack = { navController.popBackStack() },
                     onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
                 )

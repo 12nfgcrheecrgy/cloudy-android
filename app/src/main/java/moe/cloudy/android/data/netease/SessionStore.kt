@@ -12,14 +12,20 @@ import androidx.security.crypto.MasterKeys
  */
 class SessionStore(context: Context) {
     private val prefs: SharedPreferences by lazy {
-        val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
-        EncryptedSharedPreferences.create(
-            "cloudy-session",
-            masterKeyAlias,
-            context,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-        )
+        // Keystore-backed when the device allows it; a plain file otherwise,
+        // so a broken keystore costs the encryption, not the app's start.
+        runCatching {
+            val masterKeyAlias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
+            EncryptedSharedPreferences.create(
+                "cloudy-session",
+                masterKeyAlias,
+                context,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
+            )
+        }.getOrElse {
+            context.getSharedPreferences("cloudy-session-plain", Context.MODE_PRIVATE)
+        }
     }
 
     fun load(): String? = prefs.getString(KEY, null)

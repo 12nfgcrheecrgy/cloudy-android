@@ -39,7 +39,7 @@ import moe.cloudy.android.data.netease.Playlist
 /** 发现：推荐歌单与排行榜。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DiscoveryPage(netease: NeteaseClient, onOpenPlaylist: (Long) -> Unit) {
+fun DiscoveryPage(netease: NeteaseClient, onOpenPlaylist: (Long) -> Unit, onOpenPodcasts: () -> Unit) {
     var featured by remember { mutableStateOf<List<Playlist>>(emptyList()) }
     var charts by remember { mutableStateOf<List<Chart>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -66,6 +66,22 @@ fun DiscoveryPage(netease: NeteaseClient, onOpenPlaylist: (Long) -> Unit) {
                 color = MaterialTheme.colorScheme.error,
             )
             else -> LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(onClick = onOpenPodcasts)
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("播客", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "  热门电台，订阅收听",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 item { SectionTitle("推荐歌单") }
                 item {
                     LazyRow(

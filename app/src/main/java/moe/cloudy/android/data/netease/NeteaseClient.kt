@@ -348,6 +348,35 @@ class NeteaseClient(context: Context) {
         )
     }
 
+    // ---- podcasts ----
+
+    /** The most popular podcasts, and whether there are more. */
+    suspend fun hotPodcasts(limit: Int = 30, offset: Int = 0): Pair<List<Podcast>, Boolean> {
+        val root = get("/api/djradio/hot/v1", mapOf("limit" to limit.toString(), "offset" to offset.toString()))
+        val podcasts = root.jsonObject["djRadios"]?.jsonArray
+            ?.map { json.decodeFromJsonElement(Podcast.serializer(), it) } ?: emptyList()
+        val more = root.jsonObject["hasMore"]?.jsonPrimitive?.booleanOrNull ?: false
+        return podcasts to more
+    }
+
+    suspend fun podcastDetail(id: Long): Podcast {
+        val root = get("/api/djradio/v2/get", mapOf("id" to id.toString()))
+        val data = root.jsonObject["data"] ?: throw NeteaseException("netease: no podcast")
+        return json.decodeFromJsonElement(Podcast.serializer(), data)
+    }
+
+    /** A podcast's episodes, the newest first, and whether there are more. */
+    suspend fun podcastPrograms(id: Long, limit: Int = 30, offset: Int = 0): Pair<List<Program>, Boolean> {
+        val root = get(
+            "/api/dj/program/byradio",
+            mapOf("radioId" to id.toString(), "limit" to limit.toString(), "offset" to offset.toString(), "asc" to "false"),
+        )
+        val programs = root.jsonObject["programs"]?.jsonArray
+            ?.map { json.decodeFromJsonElement(Program.serializer(), it) } ?: emptyList()
+        val more = root.jsonObject["more"]?.jsonPrimitive?.booleanOrNull ?: false
+        return programs to more
+    }
+
     // ---- daily ----
 
     /** The day's recommended songs: chosen for the listener once signed in. */

@@ -49,7 +49,8 @@ class CloudyApp : Application() {
         netease = NeteaseClient(this)
         account = AccountRepository(netease)
         // The stored level is read once for the first state; changes flow to the player.
-        val initialLevel = runBlocking { settings.settings.first().level }
+        val initialLevel = runCatching { runBlocking { settings.settings.first().level } }
+            .getOrDefault("exhigh")
         player = PlayerRepository(this, netease, initialLevel)
         player.connect()
         localLibrary = LocalLibrary(this)
