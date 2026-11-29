@@ -106,6 +106,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
 
     implementation(libs.coil.compose)
+    implementation(libs.androidx.palette)
     implementation(libs.androidx.security.crypto)
     implementation(libs.zxing.core)
 

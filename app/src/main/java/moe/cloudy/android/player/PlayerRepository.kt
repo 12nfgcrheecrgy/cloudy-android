@@ -40,6 +40,9 @@ data class PlayerState(
     val lyrics: List<Line> = emptyList(),
     val loading: Boolean = false,
     val error: String? = null,
+    /** 0 off, 1 all, 2 one. */
+    val repeatMode: Int = 0,
+    val shuffle: Boolean = false,
 ) {
     val track: Track? get() = queue.getOrNull(index)
 }
@@ -77,7 +80,7 @@ class PlayerRepository(
             } else if (playbackState == Player.STATE_READY) {
                 _state.update { it.copy(loading = false) }
             } else if (playbackState == Player.STATE_ENDED) {
-                next()
+                advance(auto = true)
             }
         }
 
@@ -176,18 +179,55 @@ class PlayerRepository(
         _state.update { it.copy(positionMs = positionMs.coerceAtLeast(0)) }
     }
 
-    fun next() {
-        val s = _state.value
-        if (s.queue.isEmpty()) return
-        val next = (s.index + 1).mod(s.queue.size)
-        play(s.queue, next)
-    }
+    fun next() = advance(auto = false)
 
     fun previous() {
         val s = _state.value
         if (s.queue.isEmpty()) return
-        val prev = (s.index - 1 + s.queue.size).mod(s.queue.size)
+        if (s.positionMs > 5000) {
+            seekTo(0)
+            return
+        }
+        val prev = if (s.shuffle) randomOtherIndex(s) else (s.index - 1 + s.queue.size).mod(s.queue.size)
         play(s.queue, prev)
+    }
+
+    fun setRepeat(mode: Int) {
+        _state.update { it.copy(repeatMode = mode.coerceIn(0, 2)) }
+        persist()
+    }
+
+    fun setShuffle(on: Boolean) {
+        _state.update { it.copy(shuffle = on) }
+        persist()
+    }
+
+    private fun advance(auto: Boolean) {
+        val s = _state.value
+        if (s.queue.isEmpty()) return
+        // Repeat one replays in place rather than asking for the stream again.
+        if (s.repeatMode == 2) {
+            controller?.seekTo(0)
+            controller?.play()
+            _state.update { it.copy(positionMs = 0) }
+            return
+        }
+        val target = when {
+            s.shuffle -> randomOtherIndex(s)
+            s.index + 1 < s.queue.size -> s.index + 1
+            s.repeatMode == 1 || !auto -> 0
+            else -> return // the queue ended
+        }
+        play(s.queue, target)
+    }
+
+    private fun randomOtherIndex(s: PlayerState): Int {
+        if (s.queue.size <= 1) return s.index
+        var i: Int
+        do {
+            i = s.queue.indices.random()
+        } while (i == s.index)
+        return i
     }
 
     /** The level comes from the settings; a new one replays in place if playing. */
@@ -204,7 +244,7 @@ class PlayerRepository(
         val s = _state.value
         scope.launch(Dispatchers.IO) {
             runCatching {
-                val saved = SavedPlayback(s.queue, s.index, s.positionMs, s.level)
+                val saved = SavedPlayback(s.queue, s.index, s.positionMs, s.level, s.repeatMode, s.shuffle)
                 writeFileAtomic(playbackFile(context), json.encodeToString(SavedPlayback.serializer(), saved))
             }
         }
@@ -263,6 +303,8 @@ class PlayerRepository(
                 index = saved.index,
                 positionMs = saved.positionMs,
                 level = level,
+                repeatMode = saved.repeatMode,
+                shuffle = saved.shuffle,
             )
         }.getOrDefault(PlayerState(level = level))
     }
@@ -285,10 +327,12 @@ class PlayerRepository(
 
 @kotlinx.serialization.Serializable
 private data class SavedPlayback(
-    val queue: List<Track>,
-    val index: Int,
-    val positionMs: Long,
-    val level: String,
+    val queue: List<Track> = emptyList(),
+    val index: Int = -1,
+    val positionMs: Long = 0,
+    val level: String = "exhigh",
+    val repeatMode: Int = 0,
+    val shuffle: Boolean = false,
 )
 
 /** Bridges a ListenableFuture into a coroutine. */

@@ -8,7 +8,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,9 +21,21 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,6 +44,10 @@ import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -47,16 +66,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import coil.compose.AsyncImage
 import moe.cloudy.android.player.PlayerRepository
+import moe.cloudy.android.ui.components.CoverBackdrop
+import moe.cloudy.android.ui.components.rememberCoverColors
 import moe.cloudy.android.ui.components.formatDuration
 
 /** 正在播放：封面、进度、控制与歌词。 */
@@ -68,6 +86,7 @@ fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
     val track = state.track
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    var showQueue by remember { mutableStateOf(false) }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -93,6 +112,23 @@ fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
                         IconButton(onClick = { app.download.enqueue(track) }) {
                             Icon(Icons.Filled.Download, contentDescription = "下载")
                         }
+                        IconButton(onClick = {
+                            val context = app
+                            when {
+                                moe.cloudy.android.player.FloatingLyricsService.running.value ->
+                                    moe.cloudy.android.player.FloatingLyricsService.stop(context)
+                                android.provider.Settings.canDrawOverlays(context) ->
+                                    moe.cloudy.android.player.FloatingLyricsService.start(context)
+                                else -> context.startActivity(
+                                    android.content.Intent(
+                                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                        android.net.Uri.parse("package:" + context.packageName),
+                                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                        }) {
+                            Icon(Icons.Filled.Subtitles, contentDescription = "桌面歌词")
+                        }
                     }
                 },
             )
@@ -104,7 +140,9 @@ fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
             }
             return@Scaffold
         }
-        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+        val coverColors = rememberCoverColors(track.album.picUrl)
+        CoverBackdrop(colors = coverColors, modifier = Modifier.fillMaxSize().padding(padding)) {
+        Column(modifier = Modifier.fillMaxSize()) {
             AsyncImage(
                 model = coverUrl(track.album.picUrl),
                 contentDescription = null,
@@ -158,14 +196,21 @@ fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
             }
 
             Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                IconButton(onClick = { player.setShuffle(!state.shuffle) }) {
+                    Icon(
+                        Icons.Filled.Shuffle,
+                        contentDescription = "随机播放",
+                        tint = if (state.shuffle) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 IconButton(onClick = { player.previous() }) {
                     Icon(Icons.Filled.SkipPrevious, contentDescription = "上一首")
                 }
-                Spacer(Modifier.size(16.dp))
                 FilledIconButton(onClick = { player.toggle() }, modifier = Modifier.size(64.dp)) {
                     if (state.loading) {
                         CircularProgressIndicator(modifier = Modifier.size(24.dp))
@@ -177,13 +222,53 @@ fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
                         )
                     }
                 }
-                Spacer(Modifier.size(16.dp))
                 IconButton(onClick = { player.next() }) {
                     Icon(Icons.Filled.SkipNext, contentDescription = "下一首")
+                }
+                IconButton(onClick = { player.setRepeat((state.repeatMode + 1) % 3) }) {
+                    Icon(
+                        if (state.repeatMode == 2) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                        contentDescription = "循环模式",
+                        tint = if (state.repeatMode != 0) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                androidx.compose.material3.TextButton(onClick = { showQueue = true }) {
+                    Text("播放队列（${state.queue.size}）")
                 }
             }
 
             Lyrics(state = state, modifier = Modifier.weight(1f))
+        }
+        }
+    }
+
+    if (showQueue) {
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { showQueue = false }) {
+            LazyColumn(modifier = Modifier.fillMaxWidth()) {
+                itemsIndexed(state.queue) { index, item ->
+                    val isCurrent = index == state.index
+                    Text(
+                        item.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (isCurrent) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                player.play(state.queue, index)
+                                showQueue = false
+                            }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -235,26 +320,38 @@ private fun coverUrl(url: String): String =
 private fun Modifier.aspectRatioSquare(): Modifier =
     this.fillMaxWidth().aspectRatio(1f)
 
-/** A line of lyrics: word by word lit where the line carries word times. */
+/**
+ * A line of lyrics: word by word lit where the line carries word times, each
+ * word growing a little as it is sung — the desktop's 律动.
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LyricLineText(line: moe.cloudy.android.lyrics.Line, positionMs: Long, isCurrent: Boolean) {
     if (isCurrent && line.timed && line.words.isNotEmpty()) {
         val lit = MaterialTheme.colorScheme.primary
-        val dim = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
-        val text = buildAnnotatedString {
-            for (w in line.words) {
-                withStyle(SpanStyle(color = if (positionMs >= w.startMs) lit else dim)) {
-                    append(w.text)
-                }
+        val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f)
+        val now = line.words.indexOfFirst { positionMs < it.endMs }
+        FlowRow(
+            horizontalArrangement = Arrangement.Start,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            line.words.forEachIndexed { index, word ->
+                val sung = positionMs >= word.startMs
+                val isNow = index == now
+                val scale by animateFloatAsState(
+                    targetValue = if (isNow) 1.16f else 1f,
+                    animationSpec = tween(durationMillis = 120),
+                    label = "word",
+                )
+                Text(
+                    word.text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontSize = MaterialTheme.typography.bodyLarge.fontSize * scale,
+                    fontWeight = if (sung) FontWeight.Bold else FontWeight.Normal,
+                    color = if (sung) lit else dim,
+                )
             }
         }
-        Text(
-            text,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Start,
-            modifier = Modifier.fillMaxWidth(),
-        )
     } else {
         Text(
             line.text,
