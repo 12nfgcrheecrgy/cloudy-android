@@ -110,31 +110,49 @@ class PlayerRepository(
         persist()
         loadLyrics(track.id)
         scope.launch {
-            val stream = withContext(Dispatchers.IO) {
-                runCatching { netease.songURL(track.id, _state.value.level) }
-            }
-            if (gen != playGen) return@launch // a newer play() came
-            val result = stream.getOrElse { e ->
-                _state.update { it.copy(loading = false, error = e.message ?: "播放失败") }
-                return@launch
-            }
             val c = awaitController() ?: return@launch
-            val item = MediaItem.Builder()
-                .setMediaId(track.id.toString())
-                .setUri(result.url)
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(track.name)
-                        .setArtist(track.artistNames)
-                        .setArtworkUri(track.album.picUrl.takeIf { it.isNotEmpty() }?.let { android.net.Uri.parse(it) })
-                        .build(),
-                )
-                .build()
+            val item: MediaItem = if (track.localPath.isNotEmpty()) {
+                MediaItem.Builder()
+                    .setMediaId("local:${track.id}")
+                    .setUri(android.net.Uri.fromFile(java.io.File(track.localPath)))
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setTitle(track.name)
+                            .setArtist(track.artistNames)
+                            .build(),
+                    )
+                    .build()
+            } else {
+                val stream = withContext(Dispatchers.IO) {
+                    runCatching { netease.songURL(track.id, _state.value.level) }
+                }
+                if (gen != playGen) return@launch // a newer play() came
+                val result = stream.getOrElse { e ->
+                    _state.update { it.copy(loading = false, error = e.message ?: "播放失败") }
+                    return@launch
+                }
+                if (gen != playGen) return@launch
+                MediaItem.Builder()
+                    .setMediaId(track.id.toString())
+                    .setUri(result.url)
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setTitle(track.name)
+                            .setArtist(track.artistNames)
+                            .setArtworkUri(track.album.picUrl.takeIf { it.isNotEmpty() }?.let { android.net.Uri.parse(it) })
+                            .build(),
+                    )
+                    .build()
+            }
             c.setMediaItem(item)
             c.prepare()
             if (startPositionMs > 0) c.seekTo(startPositionMs)
             c.play()
         }
+    }
+
+    fun pause() {
+        controller?.pause()
     }
 
     fun toggle() {

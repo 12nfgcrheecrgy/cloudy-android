@@ -15,7 +15,12 @@ import moe.cloudy.android.data.netease.Track
 
 /** A song row: its name and artists, its length, and whether it can play. */
 @Composable
-fun TrackRow(track: Track, index: Int? = null, onClick: () -> Unit) {
+fun TrackRow(
+    track: Track,
+    index: Int? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -51,6 +56,7 @@ fun TrackRow(track: Track, index: Int? = null, onClick: () -> Unit) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        trailing?.invoke()
     }
 }
 

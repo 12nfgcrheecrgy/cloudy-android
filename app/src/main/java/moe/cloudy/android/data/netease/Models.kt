@@ -66,10 +66,13 @@ data class Track(
     @SerialName("programId") val programId: Long = 0,
     @SerialName("podcastId") val podcastId: Long = 0,
     val description: String = "",
+    /** Where a downloaded or otherwise local song is; empty for a stream. */
+    val localPath: String = "",
 ) {
     /** Whether the listener can play the whole track, as the desktop Playable. */
     val playable: Boolean
         get() {
+            if (localPath.isNotEmpty()) return true
             if (programId > 0) return true
             val p = privilege ?: return fee != 1 && fee != 4
             if (p.cs) return true
@@ -236,4 +239,28 @@ data class Suggestions(
     val albums: List<AlbumProfile> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
     val order: List<String> = emptyList(),
+)
+
+/** A song the listener played, on one of their devices. */
+data class RecentPlay(
+    val track: Track,
+    /** Unix milliseconds. */
+    val atMs: Long = 0,
+    /** The system NetEase names the device by: iphone, android, osx, pc, web… */
+    val device: String = "",
+)
+
+/** A song of the cloud drive, and the drive's own file of it. */
+data class CloudSong(
+    val track: Track,
+    /** The drive's ID of the file, which a song matched to one of NetEase's may not share. */
+    val fileId: Long,
+    val fileSize: Long = 0,
+)
+
+/** The listener's cloud drive: the songs they uploaded, and the space left. */
+data class CloudDrive(
+    val songs: List<CloudSong> = emptyList(),
+    val usedBytes: Long = 0,
+    val maxBytes: Long = 0,
 )

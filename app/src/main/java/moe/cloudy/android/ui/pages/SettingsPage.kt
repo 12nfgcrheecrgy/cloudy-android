@@ -42,6 +42,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import moe.cloudy.android.data.store.Settings
 import moe.cloudy.android.data.store.SettingsRepository
+import moe.cloudy.android.player.SleepTimer
 import moe.cloudy.android.ui.theme.Accent
 import moe.cloudy.android.ui.theme.Appearance
 
@@ -73,7 +74,7 @@ private fun SettingRow(name: String, control: @Composable () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsPage(settings: SettingsRepository, onBack: () -> Unit) {
+fun SettingsPage(settings: SettingsRepository, sleepTimer: SleepTimer, onBack: () -> Unit) {
     val current by settings.settings.collectAsStateWithLifecycle(initialValue = Settings())
     val scope = rememberCoroutineScope()
 
@@ -136,6 +137,30 @@ fun SettingsPage(settings: SettingsRepository, onBack: () -> Unit) {
                                 },
                             )
                         }
+                    }
+                }
+            }
+
+            SettingRow("定时关闭") {
+                var expanded by remember { mutableStateOf(false) }
+                var chosen by remember { mutableStateOf(0) }
+                Box {
+                    androidx.compose.material3.TextButton(onClick = { expanded = true }) {
+                        Text(if (chosen == 0) "未开启" else "${chosen} 分钟后暂停")
+                        Icon(Icons.Filled.ArrowDropDown, contentDescription = null)
+                    }
+                    DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                        listOf(0 to "未开启", 15 to "15 分钟", 30 to "30 分钟", 60 to "1 小时", 120 to "2 小时")
+                            .forEach { (minutes, label) ->
+                                DropdownMenuItem(
+                                    text = { Text(label) },
+                                    onClick = {
+                                        chosen = minutes
+                                        if (minutes == 0) sleepTimer.cancel() else sleepTimer.start(minutes)
+                                        expanded = false
+                                    },
+                                )
+                            }
                     }
                 }
             }

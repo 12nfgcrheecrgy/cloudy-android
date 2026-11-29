@@ -41,6 +41,10 @@ import moe.cloudy.android.CloudyApp
 import moe.cloudy.android.data.netease.Track
 import moe.cloudy.android.player.PlayerState
 import moe.cloudy.android.ui.pages.AlbumScreen
+import moe.cloudy.android.ui.pages.CloudPage
+import moe.cloudy.android.ui.pages.DownloadsPage
+import moe.cloudy.android.ui.pages.LocalMusicPage
+import moe.cloudy.android.ui.pages.RecentPage
 import moe.cloudy.android.ui.pages.ArtistScreen
 import moe.cloudy.android.ui.pages.DiscoveryPage
 import moe.cloudy.android.ui.pages.HomePage
@@ -65,6 +69,10 @@ const val ROUTE_PLAYER = "player"
 const val ROUTE_PLAYLIST = "playlist/{id}"
 const val ROUTE_ALBUM = "album/{id}"
 const val ROUTE_ARTIST = "artist/{id}"
+const val ROUTE_RECENT = "recent"
+const val ROUTE_CLOUD = "cloud"
+const val ROUTE_LOCAL = "local"
+const val ROUTE_DOWNLOADS = "downloads"
 
 fun playlistRoute(id: Long): String = "playlist/$id"
 fun albumRoute(id: Long): String = "album/$id"
@@ -114,7 +122,15 @@ fun CloudyNavHost(app: CloudyApp) {
             startDestination = CloudyDestination.HOME.route,
             modifier = Modifier.padding(padding),
         ) {
-            composable(CloudyDestination.HOME.route) { HomePage() }
+            composable(CloudyDestination.HOME.route) {
+                HomePage(
+                    netease = app.netease,
+                    account = app.account,
+                    player = app.player,
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                    onOpenRecent = { navController.navigate(ROUTE_RECENT) },
+                )
+            }
             composable(CloudyDestination.DISCOVERY.route) {
                 DiscoveryPage(
                     netease = app.netease,
@@ -137,10 +153,18 @@ fun CloudyNavHost(app: CloudyApp) {
                     onOpenLogin = { navController.navigate(ROUTE_LOGIN) },
                     onOpenSettings = { navController.navigate(ROUTE_SETTINGS) },
                     onOpenPlaylist = { id -> navController.navigate(playlistRoute(id)) },
+                    onOpenRecent = { navController.navigate(ROUTE_RECENT) },
+                    onOpenCloud = { navController.navigate(ROUTE_CLOUD) },
+                    onOpenLocal = { navController.navigate(ROUTE_LOCAL) },
+                    onOpenDownloads = { navController.navigate(ROUTE_DOWNLOADS) },
                 )
             }
             composable(ROUTE_SETTINGS) {
-                SettingsPage(settings = app.settings, onBack = { navController.popBackStack() })
+                SettingsPage(
+                    settings = app.settings,
+                    sleepTimer = app.sleepTimer,
+                    onBack = { navController.popBackStack() },
+                )
             }
             composable(ROUTE_LOGIN) {
                 LoginScreen(
@@ -189,8 +213,40 @@ fun CloudyNavHost(app: CloudyApp) {
                     onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
                 )
             }
+            composable(ROUTE_RECENT) {
+                RecentPage(
+                    netease = app.netease,
+                    player = app.player,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                )
+            }
+            composable(ROUTE_CLOUD) {
+                CloudPage(
+                    netease = app.netease,
+                    player = app.player,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                )
+            }
+            composable(ROUTE_LOCAL) {
+                LocalMusicPage(
+                    library = app.localLibrary,
+                    player = app.player,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                )
+            }
+            composable(ROUTE_DOWNLOADS) {
+                DownloadsPage(
+                    download = app.download,
+                    player = app.player,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
+                )
+            }
             composable(ROUTE_PLAYER) {
-                PlayerScreen(player = app.player, onBack = { navController.popBackStack() })
+                PlayerScreen(app = app, onBack = { navController.popBackStack() })
             }
         }
     }

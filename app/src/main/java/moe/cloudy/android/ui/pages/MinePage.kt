@@ -44,6 +44,10 @@ fun MinePage(
     onOpenLogin: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
+    onOpenRecent: () -> Unit,
+    onOpenCloud: () -> Unit,
+    onOpenLocal: () -> Unit,
+    onOpenDownloads: () -> Unit,
 ) {
     val profile by account.profile.collectAsStateWithLifecycle()
     val playlists by account.playlists.collectAsStateWithLifecycle()
@@ -97,6 +101,10 @@ fun MinePage(
                     }
                 }
             }
+            item { MenuRow("最近播放", onOpenRecent) }
+            item { MenuRow("云盘", onOpenCloud) }
+            item { MenuRow("本地音乐", onOpenLocal) }
+            item { MenuRow("下载", onOpenDownloads) }
             item {
                 Text(
                     "我的歌单",
@@ -118,6 +126,19 @@ fun MinePage(
                 ) { Text("退出登录") }
             }
         }
+    }
+}
+
+@Composable
+private fun MenuRow(name: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(name, style = MaterialTheme.typography.bodyLarge)
     }
 }
 

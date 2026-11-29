@@ -9,10 +9,13 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import moe.cloudy.android.data.download.DownloadRepository
+import moe.cloudy.android.data.local.LocalLibrary
 import moe.cloudy.android.data.netease.AccountRepository
 import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.store.SettingsRepository
 import moe.cloudy.android.player.PlayerRepository
+import moe.cloudy.android.player.SleepTimer
 
 /**
  * The app container: everything long-lived is created here and reached
@@ -29,6 +32,12 @@ class CloudyApp : Application() {
         private set
     lateinit var player: PlayerRepository
         private set
+    lateinit var localLibrary: LocalLibrary
+        private set
+    lateinit var sleepTimer: SleepTimer
+        private set
+    lateinit var download: DownloadRepository
+        private set
 
     override fun onCreate() {
         super.onCreate()
@@ -39,8 +48,12 @@ class CloudyApp : Application() {
         val initialLevel = runBlocking { settings.settings.first().level }
         player = PlayerRepository(this, netease, initialLevel)
         player.connect()
+        localLibrary = LocalLibrary(this)
+        download = DownloadRepository(this, netease)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        sleepTimer = SleepTimer(scope) { player.pause() }
         if (netease.hasSession) account.refresh()
-        CoroutineScope(SupervisorJob() + Dispatchers.Main).launch {
+        scope.launch {
             settings.settings.map { it.level }.distinctUntilChanged().collect { player.setLevel(it) }
         }
     }

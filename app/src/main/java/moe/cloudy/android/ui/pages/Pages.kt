@@ -31,8 +31,4 @@ fun PlaceholderPage(title: String, plan: String) {
     }
 }
 
-@Composable
-fun HomePage() {
-    PlaceholderPage("首页", "台历：每日推荐、风格推荐、私人雷达、私人 FM（M3）")
-}
 

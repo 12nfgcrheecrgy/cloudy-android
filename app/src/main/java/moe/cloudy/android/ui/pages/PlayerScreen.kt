@@ -17,6 +17,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
@@ -28,6 +30,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -37,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -49,6 +54,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import coil.compose.AsyncImage
 import moe.cloudy.android.player.PlayerRepository
 import moe.cloudy.android.ui.components.formatDuration
@@ -56,17 +62,37 @@ import moe.cloudy.android.ui.components.formatDuration
 /** 正在播放：封面、进度、控制与歌词。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayerScreen(player: PlayerRepository, onBack: () -> Unit) {
+fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
+    val player = app.player
     val state by player.state.collectAsStateWithLifecycle()
     val track = state.track
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 title = { Text("正在播放") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    if (track != null) {
+                        IconButton(onClick = {
+                            scope.launch {
+                                runCatching { app.netease.like(track.id, true) }
+                                    .onSuccess { snackbar.showSnackbar("已喜欢") }
+                                    .onFailure { snackbar.showSnackbar(it.message ?: "喜欢失败") }
+                            }
+                        }) {
+                            Icon(Icons.Filled.FavoriteBorder, contentDescription = "喜欢")
+                        }
+                        IconButton(onClick = { app.download.enqueue(track) }) {
+                            Icon(Icons.Filled.Download, contentDescription = "下载")
+                        }
                     }
                 },
             )

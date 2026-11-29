@@ -348,6 +348,93 @@ class NeteaseClient(context: Context) {
         )
     }
 
+    // ---- daily ----
+
+    /** The day's recommended songs: chosen for the listener once signed in. */
+    suspend fun dailySongs(): List<Track> {
+        val root = get("/api/v3/discovery/recommend/songs")
+        val songs = root.jsonObject["data"]?.jsonObject?.get("dailySongs")?.jsonArray
+            ?.map { json.decodeFromJsonElement(Track.serializer(), it) } ?: emptyList()
+        return withDetailPrivileges(songs)
+    }
+
+    /** The songs the listener played last, on any device signed in as them. */
+    suspend fun recentPlays(limit: Int): List<RecentPlay> {
+        val root = eapiPost("/api/play-record/song/list", buildJsonObject { put("limit", limit) })
+        val list = root.jsonObject["data"]?.jsonObject?.get("list")?.jsonArray ?: return emptyList()
+        val tracks = list.map { element ->
+            val o = element.jsonObject
+            json.decodeFromJsonElement(Track.serializer(), o["data"] ?: return@map null)
+        }.filterNotNull()
+        val withPrivs = withDetailPrivileges(tracks)
+        val byId = withPrivs.associateBy { it.id }
+        return list.mapNotNull { element ->
+            val o = element.jsonObject
+            val t = json.decodeFromJsonElement(Track.serializer(), o["data"] ?: return@mapNotNull null)
+            RecentPlay(
+                track = byId[t.id] ?: t,
+                atMs = o["playTime"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0,
+                device = o["multiTerminalInfo"]?.jsonObject?.get("os")?.jsonPrimitive?.contentOrNull ?: "",
+            )
+        }
+    }
+
+    // ---- cloud drive ----
+
+    /** The songs of the listener's cloud drive, those uploaded last first. */
+    suspend fun cloudSongs(): CloudDrive {
+        val songs = mutableListOf<CloudSong>()
+        var used = 0L
+        var max = 0L
+        for (page in 0 until 50) {
+            val root = get("/api/v1/cloud/get", mapOf("limit" to "200", "offset" to (page * 200).toString()))
+            val o = root.jsonObject
+            val data = o["data"]?.jsonArray ?: break
+            used = o["size"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: used
+            max = o["maxSize"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: max
+            for (element in data) {
+                val item = element.jsonObject
+                val songJson = item["simpleSong"]?.let { it as? JsonObject }
+                val t = songJson?.let { json.decodeFromJsonElement(Track.serializer(), it) } ?: Track(id = 0)
+                val songId = item["songId"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0
+                val name = item["songName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val artist = item["artist"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val album = item["album"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val fileName = item["fileName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val fileSize = item["fileSize"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0
+                val fixed = t.copy(
+                    id = t.id.takeIf { it != 0L } ?: songId,
+                    name = t.name.ifEmpty { name.ifEmpty { fileName } },
+                    artists = if (t.artists.isEmpty() || t.artists[0].name.isEmpty()) {
+                        if (artist.isNotEmpty()) listOf(Artist(name = artist)) else t.artists
+                    } else t.artists,
+                    album = t.album.copy(name = t.album.name.ifEmpty { album }),
+                    privilege = Privilege(
+                        id = t.id.takeIf { it != 0L } ?: songId,
+                        pl = maxOf(320000, t.privilege?.pl ?: 0),
+                        cs = true,
+                    ),
+                )
+                songs.add(CloudSong(track = fixed, fileId = songId.takeIf { it != 0L } ?: fixed.id, fileSize = fileSize))
+            }
+            val more = o["hasMore"]?.jsonPrimitive?.booleanOrNull ?: false
+            if (!more || data.isEmpty()) break
+        }
+        return CloudDrive(songs = songs, usedBytes = used, maxBytes = max)
+    }
+
+    /** Deletes files of ids from the cloud drive, for good; returns those it deleted. */
+    suspend fun cloudDelete(ids: List<Long>): List<Long> {
+        if (ids.isEmpty()) return emptyList()
+        val list = ids.joinToString(",")
+        val root = eapiPost("/api/cloud/del", buildJsonObject { put("songIds", "[$list]") })
+        val o = root.jsonObject
+        val code = o["code"]?.jsonPrimitive?.intOrNull ?: 0
+        if (code != 200) throw NeteaseException("netease: cloud delete: code $code", code)
+        val succ = o["succIds"]?.jsonArray ?: return ids
+        return succ.mapNotNull { it.jsonPrimitive.contentOrNull?.toLongOrNull() }
+    }
+
     // ---- catalog ----
 
     /** An album with its songs. */
@@ -420,6 +507,26 @@ class NeteaseClient(context: Context) {
         return songs.map { s ->
             val d = byId[s.id] ?: return@map s
             if (d.privilege != null) s.copy(privilege = d.privilege) else s
+        }
+    }
+
+    // ---- account actions ----
+
+    /** Likes a song, adding it to the listener's liked songs, or unlikes it. */
+    suspend fun like(id: Long, like: Boolean) {
+        val root = eapiPost(
+            "/api/radio/like",
+            buildJsonObject {
+                put("alg", "itembased")
+                put("trackId", id.toString())
+                put("like", like)
+                put("time", "3")
+            },
+        )
+        val code = root.jsonObject["code"]?.jsonPrimitive?.intOrNull ?: 0
+        if (code != 200) {
+            val msg = root.jsonObject["msg"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            throw NeteaseException("netease: like: code $code $msg", code)
         }
     }
 
