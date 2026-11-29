@@ -158,7 +158,13 @@ class SessionCookieJar(private val store: SessionStore) : CookieJar {
  */
 class NeteaseClient(context: Context) {
 
-    private val json = Json { ignoreUnknownKeys = true; isLenient = true; explicitNulls = false }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
+        explicitNulls = false
+        // NetEase sends null for "no" on fields like subscribed: take the default.
+        coerceInputValues = true
+    }
     private val deviceId = DeviceId.get(context)
     private val jar = SessionCookieJar(SessionStore(context))
     private val http = OkHttpClient.Builder()

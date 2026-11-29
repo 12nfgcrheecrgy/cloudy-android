@@ -1,11 +1,16 @@
 package moe.cloudy.android.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
@@ -13,6 +18,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -22,8 +28,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -95,30 +104,24 @@ fun CloudyNavHost(app: CloudyApp) {
         bottomBar = {
             if (currentRoute != null && currentRoute in topLevelRoutes) {
                 val playerState by app.player.state.collectAsStateWithLifecycle()
-                Column {
+                Column(modifier = Modifier.navigationBarsPadding()) {
                     MiniPlayer(
                         state = playerState,
                         onClick = { navController.navigate(ROUTE_PLAYER) },
                         onToggle = { app.player.toggle() },
                     )
-                    NavigationBar {
-                        CloudyDestination.entries.forEach { dest ->
-                            NavigationBarItem(
-                                selected = currentRoute == dest.route,
-                                onClick = {
-                                    navController.navigate(dest.route) {
-                                        popUpTo(navController.graph.findStartDestination().id) {
-                                            saveState = true
-                                        }
-                                        launchSingleTop = true
-                                        restoreState = true
-                                    }
-                                },
-                                icon = { Icon(dest.icon, contentDescription = dest.label) },
-                                label = { Text(dest.label) },
-                            )
-                        }
-                    }
+                    CloudyBottomBar(
+                        currentRoute = currentRoute,
+                        onSelect = { dest ->
+                            navController.navigate(dest.route) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    saveState = true
+                                }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                    )
                 }
             }
         },
@@ -135,6 +138,7 @@ fun CloudyNavHost(app: CloudyApp) {
                     player = app.player,
                     onOpenPlayer = { navController.navigate(ROUTE_PLAYER) },
                     onOpenRecent = { navController.navigate(ROUTE_RECENT) },
+                    onOpenPlaylist = { id -> navController.navigate(playlistRoute(id)) },
                 )
             }
             composable(CloudyDestination.DISCOVERY.route) {
@@ -288,36 +292,85 @@ fun CloudyNavHost(app: CloudyApp) {
     }
 }
 
-/** The bar above the tabs: what plays, and how to open it. */
+/** The tabs, as the desktop's sidebar items: an icon and its name, a warm pill when chosen. */
 @Composable
-private fun MiniPlayer(state: PlayerState, onClick: () -> Unit, onToggle: () -> Unit) {
-    val track: Track = state.track ?: return
+private fun CloudyBottomBar(currentRoute: String?, onSelect: (CloudyDestination) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(20.dp))
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CloudyDestination.entries.forEach { dest ->
+            val selected = currentRoute == dest.route
+            Column(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(14.dp))
+                    .clickable { onSelect(dest) }
+                    .background(
+                        if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                    )
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    dest.icon,
+                    contentDescription = dest.label,
+                    tint = if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    dest.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+/** The floating bar above the tabs: what plays, and how to open it. */
+@Composable
+private fun MiniPlayer(state: PlayerState, onClick: () -> Unit, onToggle: () -> Unit) {
+    val track: Track = state.track ?: return
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .shadow(6.dp, shape)
+            .clip(shape)
+            .background(MaterialTheme.colorScheme.surface)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         AsyncImage(
             model = track.album.picUrl.takeIf { it.isNotEmpty() }?.let { "$it?param=100y100" },
             contentDescription = null,
-            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(6.dp)),
+            modifier = Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)),
             contentScale = ContentScale.Crop,
         )
         Column(modifier = Modifier.weight(1f).padding(horizontal = 10.dp)) {
             Text(track.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             Text(
                 track.artistNames,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
         }
-        IconButton(onClick = onToggle) {
+        IconButton(onClick = onToggle, modifier = Modifier.size(38.dp)) {
             Icon(
                 if (state.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                 contentDescription = if (state.playing) "暂停" else "播放",
+                tint = MaterialTheme.colorScheme.primary,
             )
         }
     }
