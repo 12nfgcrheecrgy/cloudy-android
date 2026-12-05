@@ -93,6 +93,7 @@ fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     var showQueue by remember { mutableStateOf(false) }
     var commentsOpen by remember { mutableStateOf(false) }
+    var queueQuery by remember { mutableStateOf("") }
     val floatingLyricsOn by moe.cloudy.android.player.FloatingLyricsService.running.collectAsStateWithLifecycle()
     val liked by app.likes.liked.collectAsStateWithLifecycle()
 
@@ -284,8 +285,23 @@ fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
 
     if (showQueue) {
         androidx.compose.material3.ModalBottomSheet(onDismissRequest = { showQueue = false }) {
+            androidx.compose.material3.OutlinedTextField(
+                value = queueQuery,
+                onValueChange = { queueQuery = it },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                placeholder = { Text("在队列里搜索") },
+                singleLine = true,
+            )
+            // The queue plays as a whole: a search only narrows what it shows.
+            val q = queueQuery.trim()
+            val rows = state.queue.withIndex().filter { entry ->
+                q.isEmpty() || entry.value.name.contains(q, ignoreCase = true) ||
+                    entry.value.artists.any { it.name.contains(q, ignoreCase = true) }
+            }
             LazyColumn(modifier = Modifier.fillMaxWidth()) {
-                itemsIndexed(state.queue) { index, item ->
+                itemsIndexed(rows) { _, entry ->
+                    val index = entry.index
+                    val item = entry.value
                     val isCurrent = index == state.index
                     Text(
                         item.name,
@@ -295,7 +311,7 @@ fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                player.play(state.queue, index)
+                                player.play(state.queue, index, 0, state.source)
                                 showQueue = false
                             }
                             .padding(horizontal = 16.dp, vertical = 12.dp),

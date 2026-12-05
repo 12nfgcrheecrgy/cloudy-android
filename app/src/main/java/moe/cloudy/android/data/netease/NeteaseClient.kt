@@ -631,6 +631,28 @@ class NeteaseClient(context: Context) {
         return json.decodeFromJsonElement(Counts.serializer(), root)
     }
 
+    /**
+     * An artist's newest songs, a page of them, and whether more follow: an
+     * artist's page lists them all, not the first hundred only.
+     */
+    suspend fun artistLatestSongs(id: Long, limit: Int = 100, offset: Int = 0): Pair<List<Track>, Boolean> {
+        val root = postForm(
+            "/api/v1/artist/songs",
+            mapOf(
+                "id" to id.toString(),
+                "order" to "time",
+                "limit" to limit.toString(),
+                "offset" to offset.toString(),
+            ),
+        )
+        val ids = root.jsonObject["songs"]?.jsonArray
+            ?.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.longOrNull } ?: emptyList()
+        val total = root.jsonObject["total"]?.jsonPrimitive?.intOrNull ?: 0
+        val more = root.jsonObject["more"]?.jsonPrimitive?.booleanOrNull ?: false
+        val songs = if (ids.isEmpty()) emptyList() else songDetails(ids)
+        return songs to (ids.isNotEmpty() && (more || offset + ids.size < total))
+    }
+
     /** The charts, each with its top songs. */
     suspend fun charts(): List<Chart> {
         val root = get("/api/toplist/detail")
@@ -953,6 +975,21 @@ class NeteaseClient(context: Context) {
     }
 
     // ---- questions ----
+
+    /** A form POST to the web API, in the listener's session, as the site makes them. */
+    private suspend fun postForm(path: String, form: Map<String, String>): JsonElement {
+        val body = form.entries.joinToString("&") { (k, v) ->
+            URLEncoder.encode(k, "UTF-8") + "=" + URLEncoder.encode(v, "UTF-8")
+        }
+        val req = Request.Builder()
+            .url(API_BASE + path)
+            .header("User-Agent", USER_AGENT)
+            .header("Referer", "$API_BASE/")
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .post(body.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+            .build()
+        return parseBody(path, execute(req))
+    }
 
     private suspend fun get(path: String, query: Map<String, String> = emptyMap()): JsonElement {
         val base = (API_BASE + path).toHttpUrl()

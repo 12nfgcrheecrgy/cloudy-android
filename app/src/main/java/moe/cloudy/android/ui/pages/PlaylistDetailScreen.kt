@@ -18,6 +18,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -57,6 +58,7 @@ fun PlaylistDetailScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var menuTrack by remember { mutableStateOf<Track?>(null) }
     var commentFor by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var query by remember { mutableStateOf("") }
     val spots by app.resume.spots.collectAsStateWithLifecycle()
 
     LaunchedEffect(playlistId) {
@@ -86,7 +88,15 @@ fun PlaylistDetailScreen(
                 color = MaterialTheme.colorScheme.error,
             )
             p == null -> CircularProgressIndicator(modifier = Modifier.padding(padding).padding(24.dp))
-            else -> LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
+            else -> {
+                val shown = remember(p.tracks, query) {
+                    val q = query.trim()
+                    if (q.isEmpty()) p.tracks else p.tracks.filter {
+                        it.name.contains(q, ignoreCase = true) ||
+                            it.artists.any { artist -> artist.name.contains(q, ignoreCase = true) }
+                    }
+                }
+                LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
                 item {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -148,15 +158,28 @@ fun PlaylistDetailScreen(
                         }
                     }
                 }
-                itemsIndexed(p.tracks, key = { i, t -> "${t.id}_$i" }) { index, track ->
+                item {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        placeholder = { Text("在歌单里搜索") },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                    )
+                }
+                itemsIndexed(shown, key = { i, t -> "${t.id}_$i" }) { _, track ->
                     TrackRow(
                         track,
                         onLongClick = { menuTrack = track },
                         onClick = {
-                            app.player.play(p.tracks, index, 0, playlistId)
+                            // The whole playlist is the queue, even after a search.
+                            val at = p.tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                            app.player.play(p.tracks, at, 0, playlistId)
                             onOpenPlayer()
                         },
                     )
+                }
                 }
             }
         }
