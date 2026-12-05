@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -78,7 +79,20 @@ class NeteaseException(
     message: String,
     val code: Int = 0,
     cause: Throwable? = null,
+    /** What NetEase said in its own words, when it said anything. */
+    val msg: String = "",
 ) : Exception(message, cause)
+
+/**
+ * NetEase's own reason for refusing a request, as a line to show: a short
+ * sentence, not an internal message. Null when it gave none.
+ */
+fun refusalReason(error: Throwable): String? {
+    val refused = error as? NeteaseException ?: return null
+    val msg = refused.msg.trim()
+    if (msg.isEmpty() || msg.length > 40 || msg.any { it in "{}<>" }) return null
+    return msg
+}
 
 /**
  * A stream request that failed. [code] -1 means the song is not available to
@@ -353,15 +367,29 @@ class NeteaseClient(context: Context) {
         val r = root.jsonObject["result"] as? JsonObject ?: return Suggestions()
         val songs = r["songs"]?.jsonArray
             ?.map { json.decodeFromJsonElement(LegacyTrack.serializer(), it).toTrack() } ?: emptyList()
-        val artists = r["artists"]?.jsonArray
-            ?.map { json.decodeFromJsonElement(Artist.serializer(), it) } ?: emptyList()
+        var artists = r["artists"]?.jsonArray
+            ?.map { json.decodeFromJsonElement(Artist.serializer(), it) }
+            ?.filter { it.id > 0 && it.name.isNotBlank() } ?: emptyList()
         val albums = r["albums"]?.jsonArray?.map { element ->
             val suggested = json.decodeFromJsonElement(SuggestedAlbum.serializer(), element)
             AlbumProfile(id = suggested.id, name = suggested.name, picUrl = suggested.picUrl, artists = listOf(suggested.artist))
         } ?: emptyList()
         val playlists = r["playlists"]?.jsonArray
             ?.map { json.decodeFromJsonElement(Playlist.serializer(), it) } ?: emptyList()
-        val order = r["order"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
+        var order = r["order"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
+        if (artists.isEmpty()) {
+            // The web suggestions can have songs and albums but miss their
+            // artist. A short search for the same query can find the artist
+            // without holding up the other suggestions for a full timeout.
+            val page = withTimeoutOrNull(800) {
+                runCatching { search(query, SearchType.ARTISTS, 3, 0) }.getOrNull()
+            }
+            val found = page?.artists?.firstOrNull { it.id > 0 && it.name.isNotBlank() }
+            if (found != null) {
+                artists = listOf(Artist(found.id, found.name))
+                order = listOf("artists") + order
+            }
+        }
         return Suggestions(songs, artists, albums, playlists, order)
     }
 
@@ -584,19 +612,22 @@ class NeteaseClient(context: Context) {
 
     /** Likes a song, adding it to the listener's liked songs, or unlikes it. */
     suspend fun like(id: Long, like: Boolean) {
-        val root = eapiPost(
-            "/api/radio/like",
+        // The private FM's /api/radio/like answers 200 as well, but hearts
+        // given through it went out again hours later; the website's own call
+        // stays, as the desktop found.
+        val root = weapiPost(
+            "/api/song/like",
             buildJsonObject {
-                put("alg", "itembased")
                 put("trackId", id.toString())
                 put("like", like)
                 put("time", "3")
             },
         )
         val code = root.jsonObject["code"]?.jsonPrimitive?.intOrNull ?: 0
+        val msg = root.jsonObject["msg"]?.jsonPrimitive?.contentOrNull
+            ?: root.jsonObject["message"]?.jsonPrimitive?.contentOrNull ?: ""
         if (code != 200) {
-            val msg = root.jsonObject["msg"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            throw NeteaseException("netease: like: code $code $msg", code)
+            throw NeteaseException("netease: like: code $code $msg", code, msg = msg)
         }
     }
 
@@ -847,6 +878,39 @@ class NeteaseClient(context: Context) {
                 }
                 text
             }
+        }
+        return parseBody(path, body)
+    }
+
+    /**
+     * Calls path (as "/api/song/like") through the website's weapi, in the
+     * listener's session, and decodes the JSON it answers, whichever code
+     * that has: the caller reads the refusal's reason.
+     */
+    private suspend fun weapiPost(path: String, data: JsonObject): JsonElement {
+        val csrf = jar.sessionCookies().firstOrNull { it.name == "__csrf" }?.value.orEmpty()
+        val sealed = Weapi.encrypt(
+            buildJsonObject {
+                data.forEach { (k, v) -> put(k, v) }
+                put("csrf_token", csrf)
+            },
+        )
+        val url = API_BASE + "/weapi/" + path.removePrefix("/api/") +
+            "?csrf_token=" + URLEncoder.encode(csrf, "UTF-8")
+        val form = "params=" + URLEncoder.encode(sealed.params, "UTF-8") +
+            "&encSecKey=" + URLEncoder.encode(sealed.encSecKey, "UTF-8")
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .header("Referer", "$API_BASE/")
+            .header("Origin", API_BASE)
+            .post(form.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+            .build()
+        // The site answers a refusal with 200 and a code in the body; a body
+        // is read whichever the status, as the desktop does.
+        val body = withContext(Dispatchers.IO) {
+            http.newCall(req).execute().use { res -> res.body?.string().orEmpty() }
         }
         return parseBody(path, body)
     }

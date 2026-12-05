@@ -52,4 +52,13 @@ class EapiTest {
         val b = Eapi.encrypt("/api/x", """{"a":1}""")
         assertEquals(a, b)
     }
+
+    // #219: the user agent has to name the client the header does. The iPhone
+    // app's UA with a Windows header made NetEase refuse songs with -460.
+    @Test
+    fun userAgentMatchesTheClientTheHeaderNames() {
+        val appver = Eapi.CLIENT.getValue("appver")
+        assertTrue(Eapi.UA.contains("Windows NT"))
+        assertTrue(Eapi.UA.endsWith("NeteaseMusicDesktop/$appver"))
+    }
 }

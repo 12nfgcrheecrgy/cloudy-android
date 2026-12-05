@@ -22,7 +22,13 @@ object Eapi {
         "channel" to "netease",
     )
 
-    const val UA = "NeteaseMusic 9.0.90/5038 (iPhone; iOS 16.2; zh_CN)"
+    /**
+     * That client's user agent. It has to be the client the header names:
+     * with the iPhone app's UA and a Windows header NetEase takes a request
+     * for forged, and refuses songs' addresses with -460.
+     */
+    val UA = "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) " +
+        "Safari/537.36 Chrome/91.0.4472.164 NeteaseMusicDesktop/" + CLIENT.getValue("appver")
 
     /** Seals a request as the client does: path, JSON and their digest, AES-128-ECB, hex. */
     fun encrypt(path: String, json: String): String {

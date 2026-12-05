@@ -34,6 +34,9 @@ object LyricsParser {
     /** When plain lyrics, without times, are sung: never, so none is ever lit. */
     const val UNTIMED = 1000L * 60 * 60
 
+    /** How far apart two lines of the same words may be: a chorus sung again is further. */
+    private const val SAME_WORDS_REACH = 5000L
+
     /** Reads LRC: a line may carry several times; credits come as lines of their own. */
     fun parseLRC(lrc: String): List<Line> {
         val out = mutableListOf<Line>()
@@ -105,16 +108,104 @@ object LyricsParser {
                 )
             }
         }
-        // Translations go to the line nearest their time: word-timed lines
-        // start a little off the timed lines the translation follows.
-        for (t in parseLRC(translation)) {
+        // Translations go to the line nearest their time.
+        val trans = parseLRC(translation)
+        val used = BooleanArray(trans.size)
+        for ((k, t) in trans.withIndex()) {
             if (t.text.isEmpty()) continue
             val best = nearest(lines, t.atMs)
             if (best >= 0 && lines[best].translation.isEmpty()) {
                 lines[best] = lines[best].copy(translation = t.text)
+                used[k] = true
+            }
+        }
+        if (yrc.isEmpty() || trans.isEmpty()) return lines
+        // Word-timed lines can start well off the timed lines a translation
+        // follows, two seconds and more: those left without one take it
+        // through the timed line of the same words.
+        val timed = parseLRC(lrc).filter { it.text.isNotEmpty() }
+        val of = IntArray(timed.size) { -1 } // the translation of each timed line
+        for ((k, t) in trans.withIndex()) {
+            if (t.text.isEmpty()) continue
+            val best = nearest(timed, t.atMs)
+            if (best >= 0 && of[best] < 0) of[best] = k
+        }
+        val pair = align(lines, timed)
+        for (i in pair.indices) {
+            val k = of.getOrElse(i) { -1 }
+            val j = pair[i]
+            if (j >= 0 && k >= 0 && !used[k] && lines[j].translation.isEmpty()) {
+                lines[j] = lines[j].copy(translation = trans[k].text)
+                used[k] = true
             }
         }
         return lines
+    }
+
+    /**
+     * Lines of the same song from two sources rarely keep the same times: one
+     * source may open a second or three later. Pairing them by time alone,
+     * within a second and a half, lost most translations to an offset of that
+     * much. They are paired by their words where the words are the same, and
+     * only the rest by time, moved by how far apart the sources run.
+     */
+    private fun align(to: List<Line>, from: List<Line>): IntArray {
+        val pair = IntArray(from.size) { -1 }
+        val toKeys = to.map { textKey(it.text) }
+        val count = toKeys.groupingBy { it }.eachCount()
+        val fromKeys = from.map { textKey(it.text) }
+        val fromCount = fromKeys.groupingBy { it }.eachCount()
+        // The offset, from the lines sung once in each.
+        val gaps = mutableListOf<Long>()
+        for ((i, k) in fromKeys.withIndex()) {
+            if (k.isEmpty() || fromCount[k] != 1 || count[k] != 1) continue
+            val j = toKeys.indexOf(k)
+            gaps.add(to[j].atMs - from[i].atMs)
+        }
+        val offset = if (gaps.isEmpty()) 0L else gaps.sorted()[gaps.size / 2]
+        val taken = BooleanArray(to.size)
+        fun closest(at: Long, reach: Long, same: (Int) -> Boolean): Int {
+            var best = -1
+            var bestGap = reach
+            for (j in to.indices) {
+                if (taken[j] || !same(j)) continue
+                val gap = kotlin.math.abs(to[j].atMs - at)
+                if (gap < bestGap) {
+                    best = j
+                    bestGap = gap
+                }
+            }
+            return best
+        }
+        for ((i, k) in fromKeys.withIndex()) {
+            if (k.isEmpty()) continue
+            val j = closest(from[i].atMs + offset, SAME_WORDS_REACH) { toKeys[it] == k }
+            if (j >= 0) {
+                pair[i] = j
+                taken[j] = true
+            }
+        }
+        for (i in from.indices) {
+            if (pair[i] >= 0) continue
+            val j = closest(from[i].atMs + offset, 1500L) { true }
+            if (j >= 0) {
+                pair[i] = j
+                taken[j] = true
+            }
+        }
+        return pair
+    }
+
+    /** A line's words as compared across sources: no spaces or punctuation. */
+    private fun textKey(text: String): String {
+        val b = StringBuilder()
+        for (c in text) {
+            var r = c
+            if (r in '\uFF01'..'\uFF5E') r = (r.code - 0xFEE0).toChar()
+            r = r.lowercaseChar()
+            if (r.isLetterOrDigit()) b.append(r)
+        }
+        return b.toString()
     }
 
     /**

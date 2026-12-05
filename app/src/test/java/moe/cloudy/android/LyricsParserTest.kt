@@ -83,4 +83,18 @@ class LyricsParserTest {
         assertEquals("二", plain[2].text)
         assertEquals(-1, LyricsParser.indexOf(plain, 180_000))
     }
+
+    // #221: the word-timed lines started three seconds after the timed lines
+    // their translations follow, so pairing by time alone dropped them.
+    @Test
+    fun translationsFollowTheWordsWhenTheTwoSourcesRunSecondsApart() {
+        val lrc = "[00:10.00]故事的小黄花\n[00:20.00]从出生那年就飘着\n"
+        val translation = "[00:10.50]The little yellow flower\n[00:20.50]Floating since the year I was born\n"
+        val yrc = "[13000,3000](13000,500,0)故事的小黄花\n" +
+            "[23000,3000](23000,500,0)从出生那年就飘着\n"
+        val lines = LyricsParser.build(lrc, translation, yrc)
+        assertEquals(2, lines.size)
+        assertEquals("The little yellow flower", lines[0].translation)
+        assertEquals("Floating since the year I was born", lines[1].translation)
+    }
 }

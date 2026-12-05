@@ -72,6 +72,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import coil.compose.AsyncImage
+import moe.cloudy.android.data.netease.refusalReason
 import moe.cloudy.android.player.PlayerRepository
 import moe.cloudy.android.ui.components.CoverBackdrop
 import moe.cloudy.android.ui.components.rememberCoverColors
@@ -107,7 +108,12 @@ fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
                                 scope.launch {
                                     runCatching { app.netease.like(track.id, true) }
                                         .onSuccess { snackbar.showSnackbar("已喜欢") }
-                                        .onFailure { snackbar.showSnackbar(it.message ?: "喜欢失败") }
+                                        .onFailure {
+                                            // NetEase's own reason when it gives a short one.
+                                            snackbar.showSnackbar(
+                                                "喜欢失败：" + (refusalReason(it) ?: it.message ?: "网络错误"),
+                                            )
+                                        }
                                 }
                             }) {
                                 Icon(Icons.Filled.FavoriteBorder, contentDescription = "喜欢")
