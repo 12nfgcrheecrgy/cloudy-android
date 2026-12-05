@@ -46,8 +46,11 @@ import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.netease.Playlist
 import moe.cloudy.android.data.netease.RecentPlay
 import moe.cloudy.android.data.netease.Track
+import moe.cloudy.android.data.store.Settings
+import moe.cloudy.android.data.store.SettingsRepository
 import moe.cloudy.android.player.PlayerRepository
 import moe.cloudy.android.ui.components.TrackRow
+import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -66,6 +69,7 @@ fun HomePage(
     onOpenPlayer: () -> Unit,
     onOpenRecent: () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
+    settings: SettingsRepository,
 ) {
     val profile by account.profile.collectAsStateWithLifecycle()
     var daily by remember { mutableStateOf<List<Track>>(emptyList()) }
@@ -74,6 +78,7 @@ fun HomePage(
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
 
+    val prefs by settings.settings.collectAsStateWithLifecycle(initialValue = Settings())
     val signedIn = profile != null
     // A different account must reload the personal sections, not just a
     // sign-in or sign-out.
@@ -98,79 +103,107 @@ fun HomePage(
         loading = false
     }
 
-    Scaffold { padding ->
+    Scaffold(containerColor = Color.Transparent) { padding ->
         if (loading && daily.isEmpty() && featured.isEmpty()) {
             CircularProgressIndicator(modifier = Modifier.padding(padding).padding(24.dp))
             return@Scaffold
         }
-        LazyColumn(
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(bottom = 16.dp),
-        ) {
-            if (error != null) {
-                item {
-                    Text(
-                        error!!,
-                        modifier = Modifier.padding(24.dp),
-                        color = MaterialTheme.colorScheme.error,
-                    )
+        Box(modifier = Modifier.fillMaxSize()) {
+            HomeBackground(prefs.background)
+            LazyColumn(
+                modifier = Modifier.fillMaxSize().padding(padding),
+                contentPadding = PaddingValues(bottom = 16.dp),
+            ) {
+                if (error != null) {
+                    item {
+                        Text(
+                            error!!,
+                            modifier = Modifier.padding(24.dp),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
-            }
-            item {
-                Greeting(nickname = profile?.nickname)
-            }
-            if (signedIn) {
                 item {
-                    DailyCard(
-                        tracks = daily,
-                        onPlayAll = { if (daily.isNotEmpty()) player.play(daily, 0) },
-                        onPlay = { index -> player.play(daily, index); onOpenPlayer() },
-                    )
+                    Greeting(nickname = profile?.nickname)
                 }
-            } else {
-                item {
-                    LoginHint(hasSession = account.hasSession, onRetry = { account.refresh() })
+                if (!signedIn) {
+                    item {
+                        LoginHint(hasSession = account.hasSession, onRetry = { account.refresh() })
+                    }
                 }
-            }
-            if (featured.isNotEmpty()) {
-                item {
-                    SectionTitle("今日为你推荐")
-                }
-                itemsIndexed(featured.chunked(3)) { _, row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        row.forEach { playlist ->
-                            FeaturedTile(
-                                playlist = playlist,
-                                modifier = Modifier.weight(1f),
-                                onClick = { onOpenPlaylist(playlist.id) },
-                            )
+                for (id in prefs.homeOrder) {
+                    if (id in prefs.homeHidden) continue
+                    when (id) {
+                        "daily" -> if (signedIn) {
+                            item {
+                                DailyCard(
+                                    tracks = daily,
+                                    onPlayAll = { if (daily.isNotEmpty()) player.play(daily, 0) },
+                                    onPlay = { index -> player.play(daily, index); onOpenPlayer() },
+                                )
+                            }
                         }
-                        repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-                    }
-                }
-            }
-            if (recent.isNotEmpty()) {
-                item {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("最近播放", style = MaterialTheme.typography.titleMedium)
-                        androidx.compose.material3.TextButton(onClick = onOpenRecent) { Text("全部") }
-                    }
-                }
-                itemsIndexed(recent, key = { i, r -> "recent_${r.track.id}_$i" }) { index, play ->
-                    TrackRow(play.track, null) {
-                        player.play(recent.map { it.track }, index)
-                        onOpenPlayer()
+                        "featured" -> if (featured.isNotEmpty()) {
+                            item {
+                                SectionTitle("今日为你推荐")
+                            }
+                            itemsIndexed(featured.chunked(3)) { _, row ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    row.forEach { playlist ->
+                                        FeaturedTile(
+                                            playlist = playlist,
+                                            modifier = Modifier.weight(1f),
+                                            onClick = { onOpenPlaylist(playlist.id) },
+                                        )
+                                    }
+                                    repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                                }
+                            }
+                        }
+                        "recent" -> if (recent.isNotEmpty()) {
+                            item {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("最近播放", style = MaterialTheme.typography.titleMedium)
+                                    androidx.compose.material3.TextButton(onClick = onOpenRecent) { Text("全部") }
+                                }
+                            }
+                            itemsIndexed(recent, key = { i, r -> "recent_${r.track.id}_$i" }) { index, play ->
+                                TrackRow(play.track, null) {
+                                    player.play(recent.map { it.track }, index)
+                                    onOpenPlayer()
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+/** The listener's own picture behind the home page, dimmed so the words read. */
+@Composable
+private fun HomeBackground(path: String) {
+    if (path.isEmpty()) return
+    val file = remember(path) { File(path) }
+    if (!file.exists()) return
+    AsyncImage(
+        model = file,
+        contentDescription = null,
+        modifier = Modifier.fillMaxSize(),
+        contentScale = ContentScale.Crop,
+    )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.74f)),
+    )
 }
 
 /** "下午好，Cloudy" over the day, as the desktop opens its home. */

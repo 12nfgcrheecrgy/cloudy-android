@@ -1,5 +1,8 @@
 package moe.cloudy.android
 
+import moe.cloudy.android.data.store.DefaultHomeOrder
+import moe.cloudy.android.data.store.homeHiddenFrom
+import moe.cloudy.android.data.store.homeOrderFrom
 import moe.cloudy.android.ui.theme.Accent
 import moe.cloudy.android.ui.theme.Appearance
 import org.junit.Assert.assertEquals
@@ -19,6 +22,23 @@ class SettingsMappingTest {
     fun appearanceFallsBackToSystem() {
         assertEquals(Appearance.SYSTEM, Appearance.fromString(null))
         assertEquals(Appearance.SYSTEM, Appearance.fromString("sepia"))
+    }
+
+    @Test
+    fun homeOrderKeepsSavedOrderAndAppendsNewModules() {
+        assertEquals(DefaultHomeOrder, homeOrderFrom(null))
+        assertEquals(listOf("recent", "featured", "daily"), homeOrderFrom("recent,featured,daily"))
+        // A module added since the order was saved shows after the known ones,
+        // and a name it does not know is dropped.
+        assertEquals(listOf("recent", "daily", "featured"), homeOrderFrom("recent,unknown,daily"))
+        assertEquals(listOf("recent", "daily", "featured"), homeOrderFrom("recent,daily,featured"))
+    }
+
+    @Test
+    fun homeHiddenReadsTheIdsSaved() {
+        assertEquals(emptySet<String>(), homeHiddenFrom(null))
+        assertEquals(setOf("recent", "daily"), homeHiddenFrom("recent,daily"))
+        assertEquals(emptySet<String>(), homeHiddenFrom(""))
     }
 
     @Test

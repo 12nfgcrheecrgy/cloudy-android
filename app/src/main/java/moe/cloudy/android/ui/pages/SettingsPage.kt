@@ -1,5 +1,8 @@
 package moe.cloudy.android.ui.pages
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,6 +21,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,11 +48,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import moe.cloudy.android.data.store.Settings
 import moe.cloudy.android.data.store.SettingsRepository
+import moe.cloudy.android.data.store.homeModuleName
 import moe.cloudy.android.player.SleepTimer
 import moe.cloudy.android.ui.theme.Accent
 import moe.cloudy.android.ui.theme.Appearance
@@ -83,6 +92,27 @@ private fun SettingRow(name: String, control: @Composable () -> Unit) {
 fun SettingsPage(settings: SettingsRepository, sleepTimer: SleepTimer, onBack: () -> Unit) {
     val current by settings.settings.collectAsStateWithLifecycle(initialValue = Settings())
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    // A picture of the listener's own goes in the app's files, so that it
+    // stays after the picker's permission is gone.
+    val pickBackground = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val file = java.io.File(context.filesDir, "home-background.img")
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        file.outputStream().use { output -> input.copyTo(output) }
+                    } ?: error("打不开图片")
+                }.isSuccess
+            }
+            if (ok) {
+                settings.setBackground(file.absolutePath)
+            } else {
+                Toast.makeText(context, "图片保存失败", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -121,6 +151,23 @@ fun SettingsPage(settings: SettingsRepository, sleepTimer: SleepTimer, onBack: (
                             ),
                         ) {
                             Text(label)
+                        }
+                    }
+                }
+            }
+
+            SettingRow("主界面背景") {
+                Row {
+                    androidx.compose.material3.TextButton(
+                        onClick = { pickBackground.launch("image/*") },
+                    ) {
+                        Text(if (current.background.isEmpty()) "选择图片" else "更换")
+                    }
+                    if (current.background.isNotEmpty()) {
+                        androidx.compose.material3.TextButton(
+                            onClick = { scope.launch { settings.setBackground("") } },
+                        ) {
+                            Text("清除")
                         }
                     }
                 }
@@ -211,6 +258,48 @@ fun SettingsPage(settings: SettingsRepository, sleepTimer: SleepTimer, onBack: (
                                     },
                                 )
                             }
+                    }
+                }
+            }
+
+            Text(
+                "首页模块",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            )
+            current.homeOrder.forEachIndexed { index, id ->
+                SettingRow(homeModuleName(id)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            enabled = index > 0,
+                            onClick = {
+                                val order = current.homeOrder.toMutableList()
+                                order.removeAt(index)
+                                order.add(index - 1, id)
+                                scope.launch { settings.setHomeOrder(order) }
+                            },
+                        ) {
+                            Icon(Icons.Filled.KeyboardArrowUp, contentDescription = "上移")
+                        }
+                        IconButton(
+                            enabled = index < current.homeOrder.lastIndex,
+                            onClick = {
+                                val order = current.homeOrder.toMutableList()
+                                order.removeAt(index)
+                                order.add(index + 1, id)
+                                scope.launch { settings.setHomeOrder(order) }
+                            },
+                        ) {
+                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = "下移")
+                        }
+                        Switch(
+                            checked = id !in current.homeHidden,
+                            onCheckedChange = { shown ->
+                                val hidden = if (shown) current.homeHidden - id else current.homeHidden + id
+                                scope.launch { settings.setHomeHidden(hidden) }
+                            },
+                        )
                     }
                 }
             }

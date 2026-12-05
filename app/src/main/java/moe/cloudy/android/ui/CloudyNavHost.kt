@@ -144,6 +144,7 @@ fun CloudyNavHost(app: CloudyApp) {
                     onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
                     onOpenRecent = { navController.navigate(ROUTE_RECENT) },
                     onOpenPlaylist = { id -> navController.navigate(playlistRoute(id)) },
+                    settings = app.settings,
                 )
             }
             composable(CloudyDestination.DISCOVERY.route) {
