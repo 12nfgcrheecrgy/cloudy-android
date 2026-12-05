@@ -1,6 +1,7 @@
 package moe.cloudy.android.ui.pages
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,9 +35,13 @@ import coil.compose.AsyncImage
 import moe.cloudy.android.ui.components.sizedCover
 import moe.cloudy.android.CloudyApp
 import moe.cloudy.android.data.netease.AlbumProfile
+import moe.cloudy.android.data.netease.Counts
 import moe.cloudy.android.data.netease.Track
+import moe.cloudy.android.data.netease.albumThread
+import moe.cloudy.android.ui.components.CommentsSheet
 import moe.cloudy.android.ui.components.SongMenuSheet
 import moe.cloudy.android.ui.components.TrackRow
+import moe.cloudy.android.ui.components.countText
 import java.time.Instant
 import java.time.ZoneId
 
@@ -53,6 +58,8 @@ fun AlbumScreen(
     var songs by remember { mutableStateOf<List<Track>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var menuTrack by remember { mutableStateOf<Track?>(null) }
+    var counts by remember { mutableStateOf(Counts()) }
+    var commentsOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(albumId) {
         runCatching { app.netease.albumDetail(albumId) }
@@ -61,6 +68,7 @@ fun AlbumScreen(
                 songs = s
             }
             .onFailure { error = it.message ?: "加载失败" }
+        runCatching { app.netease.albumCounts(albumId) }.onSuccess { counts = it }
     }
 
     Scaffold(
@@ -106,6 +114,12 @@ fun AlbumScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            Text(
+                                "收藏 ${countText(counts.saved)} · 评论 ${countText(counts.comments)} · 分享 ${countText(counts.shares)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.clickable { commentsOpen = true },
+                            )
                         }
                     }
                 }
@@ -121,6 +135,14 @@ fun AlbumScreen(
                     )
                 }
             }
+        }
+        if (commentsOpen) {
+            CommentsSheet(
+                app = app,
+                thread = albumThread(albumId),
+                title = album?.name ?: "专辑评论",
+                onDismiss = { commentsOpen = false },
+            )
         }
         menuTrack?.let { track ->
             SongMenuSheet(app = app, track = track, onDismiss = { menuTrack = null })

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Pause
@@ -73,7 +74,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import coil.compose.AsyncImage
+import moe.cloudy.android.data.netease.songThread
 import moe.cloudy.android.player.PlayerRepository
+import moe.cloudy.android.ui.components.CommentsSheet
 import moe.cloudy.android.ui.components.CoverBackdrop
 import moe.cloudy.android.ui.components.rememberCoverColors
 import moe.cloudy.android.ui.components.formatDuration
@@ -89,6 +92,7 @@ fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var showQueue by remember { mutableStateOf(false) }
+    var commentsOpen by remember { mutableStateOf(false) }
     val floatingLyricsOn by moe.cloudy.android.player.FloatingLyricsService.running.collectAsStateWithLifecycle()
     val liked by app.likes.liked.collectAsStateWithLifecycle()
 
@@ -119,6 +123,9 @@ fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
                                     if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                                     contentDescription = if (isLiked) "取消喜欢" else "喜欢",
                                 )
+                            }
+                            IconButton(onClick = { commentsOpen = true }) {
+                                Icon(Icons.AutoMirrored.Filled.Comment, contentDescription = "评论")
                             }
                             IconButton(onClick = { app.download.enqueue(track) }) {
                                 Icon(Icons.Filled.Download, contentDescription = "下载")
@@ -264,6 +271,15 @@ fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
             Lyrics(state = state, modifier = Modifier.weight(1f))
         }
         }
+    }
+
+    if (commentsOpen && track != null) {
+        CommentsSheet(
+            app = app,
+            thread = songThread(track.id),
+            title = track.name,
+            onDismiss = { commentsOpen = false },
+        )
     }
 
     if (showQueue) {

@@ -34,9 +34,12 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import moe.cloudy.android.CloudyApp
 import moe.cloudy.android.data.netease.Playlist
+import moe.cloudy.android.data.netease.playlistThread
 import moe.cloudy.android.data.netease.Track
+import moe.cloudy.android.ui.components.CommentsSheet
 import moe.cloudy.android.ui.components.SongMenuSheet
 import moe.cloudy.android.ui.components.TrackRow
+import moe.cloudy.android.ui.components.countText
 
 /** 歌单详情：封面、名字与歌曲，点一首就从它开始放。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -50,6 +53,7 @@ fun PlaylistDetailScreen(
     var playlist by remember { mutableStateOf<Playlist?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var menuTrack by remember { mutableStateOf<Track?>(null) }
+    var commentsOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(playlistId) {
         error = null
@@ -97,6 +101,12 @@ fun PlaylistDetailScreen(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            Text(
+                                "收藏 ${countText(p.subscribedCount)} · 评论 ${countText(p.commentCount)} · 分享 ${countText(p.shareCount)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.clickable { commentsOpen = true },
+                            )
                         }
                     }
                 }
@@ -111,6 +121,14 @@ fun PlaylistDetailScreen(
                     )
                 }
             }
+        }
+        if (commentsOpen) {
+            CommentsSheet(
+                app = app,
+                thread = playlistThread(playlistId),
+                title = playlist?.name ?: "歌单评论",
+                onDismiss = { commentsOpen = false },
+            )
         }
         menuTrack?.let { track ->
             SongMenuSheet(

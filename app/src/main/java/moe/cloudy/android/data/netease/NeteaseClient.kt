@@ -41,6 +41,15 @@ const val API_BASE = "https://music.163.com"
 const val USER_AGENT =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15"
 
+/** The comment thread of a song, an album, a playlist or a podcast. */
+fun songThread(id: Long): String = "R_SO_4_" + id
+
+fun albumThread(id: Long): String = "R_AL_3_" + id
+
+fun playlistThread(id: Long): String = "A_PL_0_" + id
+
+fun podcastThread(id: Long): String = "A_DR_14_" + id
+
 /** NetEase answers some addresses over http; the app only speaks https. */
 fun secureUrl(url: String): String =
     if (url.startsWith("http://")) "https://" + url.removePrefix("http://") else url
@@ -561,6 +570,65 @@ class NeteaseClient(context: Context) {
         val songs = root.jsonObject["hotSongs"]?.jsonArray
             ?.map { json.decodeFromJsonElement(Track.serializer(), it) } ?: emptyList()
         return artist to withDetailPrivileges(songs)
+    }
+
+    // ---- comments ----
+
+    /**
+     * A page of a thread's comments: the hot ones on the first page, then the
+     * latest from offset.
+     */
+    suspend fun comments(thread: String, offset: Int, limit: Int = 30): CommentsPage {
+        val root = get(
+            "/api/v1/resource/comments/$thread",
+            mapOf("limit" to limit.toString(), "offset" to offset.toString()),
+        )
+        return json.decodeFromJsonElement(CommentsPage.serializer(), root)
+    }
+
+    /** Posts content as the listener's comment on a thread. */
+    suspend fun addComment(thread: String, content: String): Comment {
+        val text = content.trim()
+        if (text.isEmpty()) throw NeteaseException("评论不能为空")
+        val root = eapiPost(
+            "/api/resource/comments/add",
+            buildJsonObject {
+                put("threadId", thread)
+                put("content", text)
+            },
+        )
+        val code = root.jsonObject["code"]?.jsonPrimitive?.intOrNull ?: 0
+        val msg = root.jsonObject["message"]?.jsonPrimitive?.contentOrNull
+            ?: root.jsonObject["msg"]?.jsonPrimitive?.contentOrNull ?: ""
+        if (code != 200) {
+            throw NeteaseException("netease: comment: code $code $msg", code, msg = msg)
+        }
+        val comment = root.jsonObject["comment"]
+        return if (comment == null) Comment() else json.decodeFromJsonElement(Comment.serializer(), comment)
+    }
+
+    /** Likes a comment of a thread for the listener, or unlikes it. */
+    suspend fun likeComment(thread: String, id: Long, like: Boolean) {
+        val path = if (like) "/api/v1/comment/like" else "/api/v1/comment/unlike"
+        val root = eapiPost(
+            path,
+            buildJsonObject {
+                put("threadId", thread)
+                put("commentId", id.toString())
+            },
+        )
+        val code = root.jsonObject["code"]?.jsonPrimitive?.intOrNull ?: 0
+        val msg = root.jsonObject["message"]?.jsonPrimitive?.contentOrNull
+            ?: root.jsonObject["msg"]?.jsonPrimitive?.contentOrNull ?: ""
+        if (code != 200) {
+            throw NeteaseException("netease: comment: code $code $msg", code, msg = msg)
+        }
+    }
+
+    /** An album's counts: how many saved, commented on and shared it. */
+    suspend fun albumCounts(id: Long): Counts {
+        val root = get("/api/album/detail/dynamic", mapOf("id" to id.toString()))
+        return json.decodeFromJsonElement(Counts.serializer(), root)
     }
 
     /** The charts, each with its top songs. */

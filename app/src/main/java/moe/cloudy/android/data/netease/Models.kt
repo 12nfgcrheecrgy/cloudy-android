@@ -110,6 +110,10 @@ data class Playlist(
     val privacy: Int = 0,
     /** The listener saved it. */
     val subscribed: Boolean = false,
+    /** How many saved it, commented on it and shared it, on its page. */
+    @SerialName("subscribedCount") val subscribedCount: Int = 0,
+    @SerialName("commentCount") val commentCount: Int = 0,
+    @SerialName("shareCount") val shareCount: Int = 0,
     val creator: PlaylistCreator = PlaylistCreator(),
     val tracks: List<Track> = emptyList(),
     @SerialName("trackIds") val trackIds: List<TrackId> = emptyList(),
@@ -182,6 +186,49 @@ data class User(
     val signature: String = "",
     val followeds: Int = 0,
     val follows: Int = 0,
+)
+
+/** How many listeners saved an album, commented on it and shared it. */
+@Serializable
+data class Counts(
+    @SerialName("subCount") val saved: Int = 0,
+    @SerialName("commentCount") val comments: Int = 0,
+    @SerialName("shareCount") val shares: Int = 0,
+)
+
+/** Who wrote a comment. */
+@Serializable
+data class CommentUser(
+    @SerialName("userId") val userId: Long = 0,
+    val nickname: String = "",
+    @SerialName("avatarUrl") val avatarUrl: String = "",
+)
+
+/** A comment this one answers. */
+@Serializable
+data class RepliedComment(val content: String = "")
+
+/** A listener's comment on a song, an album, a playlist or a podcast. */
+@Serializable
+data class Comment(
+    @SerialName("commentId") val id: Long = 0,
+    val user: CommentUser = CommentUser(),
+    val content: String = "",
+    /** Unix milliseconds. */
+    val time: Long = 0,
+    val likedCount: Int = 0,
+    /** Whether the listener signed in liked it. */
+    val liked: Boolean = false,
+    @SerialName("beReplied") val beReplied: List<RepliedComment> = emptyList(),
+)
+
+/** A page of comments: the hot ones on the first page, then the latest. */
+@Serializable
+data class CommentsPage(
+    @SerialName("hotComments") val hot: List<Comment> = emptyList(),
+    val comments: List<Comment> = emptyList(),
+    val total: Int = 0,
+    val more: Boolean = false,
 )
 
 /** A song at the top of a chart: its name and its artist. */
