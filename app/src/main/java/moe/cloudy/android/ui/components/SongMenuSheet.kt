@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -52,6 +53,7 @@ fun SongMenuSheet(
     app: CloudyApp,
     track: Track,
     playlistId: Long? = null,
+    onComments: ((Track) -> Unit)? = null,
     onRemoved: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
@@ -133,6 +135,12 @@ fun SongMenuSheet(
             ) {
                 app.player.playNext(track)
                 onDismiss()
+            }
+            if (onComments != null) {
+                MenuRow(icon = Icons.AutoMirrored.Filled.Comment, label = "评论") {
+                    onDismiss()
+                    onComments(track)
+                }
             }
             if (track.localPath.isEmpty()) {
                 MenuRow(

@@ -38,6 +38,7 @@ import moe.cloudy.android.data.netease.AlbumProfile
 import moe.cloudy.android.data.netease.Counts
 import moe.cloudy.android.data.netease.Track
 import moe.cloudy.android.data.netease.albumThread
+import moe.cloudy.android.data.netease.songThread
 import moe.cloudy.android.ui.components.CommentsSheet
 import moe.cloudy.android.ui.components.SongMenuSheet
 import moe.cloudy.android.ui.components.TrackRow
@@ -59,7 +60,7 @@ fun AlbumScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var menuTrack by remember { mutableStateOf<Track?>(null) }
     var counts by remember { mutableStateOf(Counts()) }
-    var commentsOpen by remember { mutableStateOf(false) }
+    var commentFor by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     LaunchedEffect(albumId) {
         runCatching { app.netease.albumDetail(albumId) }
@@ -118,7 +119,9 @@ fun AlbumScreen(
                                 "收藏 ${countText(counts.saved)} · 评论 ${countText(counts.comments)} · 分享 ${countText(counts.shares)}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.clickable { commentsOpen = true },
+                                modifier = Modifier.clickable {
+                                    commentFor = albumThread(albumId) to (album?.name ?: "专辑评论")
+                                },
                             )
                         }
                     }
@@ -136,16 +139,16 @@ fun AlbumScreen(
                 }
             }
         }
-        if (commentsOpen) {
-            CommentsSheet(
-                app = app,
-                thread = albumThread(albumId),
-                title = album?.name ?: "专辑评论",
-                onDismiss = { commentsOpen = false },
-            )
+        commentFor?.let { (thread, title) ->
+            CommentsSheet(app = app, thread = thread, title = title, onDismiss = { commentFor = null })
         }
         menuTrack?.let { track ->
-            SongMenuSheet(app = app, track = track, onDismiss = { menuTrack = null })
+            SongMenuSheet(
+                app = app,
+                track = track,
+                onComments = { t -> commentFor = songThread(t.id) to t.name },
+                onDismiss = { menuTrack = null },
+            )
         }
     }
 }

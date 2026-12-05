@@ -240,6 +240,7 @@ private fun DailyCard(
     onPlay: (Int) -> Unit,
 ) {
     val shape = RoundedCornerShape(26.dp)
+    var expanded by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -273,7 +274,7 @@ private fun DailyCard(
                         maxLines = 1,
                     )
                     Spacer(Modifier.height(8.dp))
-                    tracks.take(3).forEachIndexed { index, track ->
+                    (if (expanded) tracks else tracks.take(3)).forEachIndexed { index, track ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -295,6 +296,18 @@ private fun DailyCard(
                                 modifier = Modifier.weight(1f),
                             )
                         }
+                    }
+                    if (tracks.size > 3) {
+                        Text(
+                            if (expanded) "收起" else "查看全部 ${tracks.size} 首",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.8f),
+                            modifier = Modifier
+                                .padding(top = 6.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { expanded = !expanded }
+                                .padding(vertical = 4.dp),
+                        )
                     }
                 }
                 // A stack of the day's covers at the card's right shoulder.
