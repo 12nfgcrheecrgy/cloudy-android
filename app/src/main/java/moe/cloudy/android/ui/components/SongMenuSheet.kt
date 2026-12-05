@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.RemoveCircleOutline
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +60,7 @@ fun SongMenuSheet(
     val profile by app.account.profile.collectAsStateWithLifecycle()
     val liked by app.likes.liked.collectAsStateWithLifecycle()
     val playlists by app.account.playlists.collectAsStateWithLifecycle()
+    val state by app.player.state.collectAsStateWithLifecycle()
     var choosingPlaylist by remember { mutableStateOf(false) }
 
     fun say(text: String) {
@@ -118,6 +120,12 @@ fun SongMenuSheet(
                     }
                 }
                 return@Column
+            }
+            if (state.track?.id == track.id) {
+                MenuRow(icon = Icons.Filled.Replay, label = "再听一遍") {
+                    app.player.replay()
+                    onDismiss()
+                }
             }
             MenuRow(
                 icon = Icons.Filled.PlaylistPlay,

@@ -12,6 +12,7 @@ import kotlinx.coroutines.runBlocking
 import moe.cloudy.android.audio.AudioEffects
 import moe.cloudy.android.data.download.DownloadRepository
 import moe.cloudy.android.data.local.LocalLibrary
+import moe.cloudy.android.data.store.ResumeRepository
 import moe.cloudy.android.data.netease.AccountRepository
 import moe.cloudy.android.data.netease.LikeRepository
 import moe.cloudy.android.data.netease.NeteaseClient
@@ -43,6 +44,8 @@ class CloudyApp : Application() {
         private set
     lateinit var download: DownloadRepository
         private set
+    lateinit var resume: ResumeRepository
+        private set
     lateinit var recognizer: Recognizer
         private set
 
@@ -57,6 +60,7 @@ class CloudyApp : Application() {
             .getOrDefault("exhigh")
         player = PlayerRepository(this, netease, initialLevel)
         player.connect()
+        resume = ResumeRepository(this, player)
         localLibrary = LocalLibrary(this)
         download = DownloadRepository(this, netease) { player.state.value.level }
         recognizer = Recognizer(this)

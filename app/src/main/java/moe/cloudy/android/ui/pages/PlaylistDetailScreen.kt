@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import moe.cloudy.android.CloudyApp
 import moe.cloudy.android.data.netease.Playlist
@@ -54,6 +56,7 @@ fun PlaylistDetailScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var menuTrack by remember { mutableStateOf<Track?>(null) }
     var commentsOpen by remember { mutableStateOf(false) }
+    val spots by app.resume.spots.collectAsStateWithLifecycle()
 
     LaunchedEffect(playlistId) {
         error = null
@@ -110,12 +113,44 @@ fun PlaylistDetailScreen(
                         }
                     }
                 }
+                item {
+                    val spot = remember(spots, p.tracks) { app.resume.spotFor(playlistId, p.tracks) }
+                    val from = spot?.let { s -> p.tracks.firstOrNull { it.id == s.song }?.name }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Button(
+                            enabled = p.tracks.isNotEmpty(),
+                            onClick = {
+                                val at = spot
+                                if (at != null) {
+                                    app.player.play(p.tracks, at.index, at.positionMs, playlistId)
+                                } else {
+                                    app.player.play(p.tracks, 0, 0, playlistId)
+                                }
+                                onOpenPlayer()
+                            },
+                        ) {
+                            Text(if (spot != null) "继续播放" else "播放全部")
+                        }
+                        if (from != null) {
+                            Text(
+                                "从「$from」继续",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier.padding(start = 12.dp),
+                            )
+                        }
+                    }
+                }
                 itemsIndexed(p.tracks, key = { i, t -> "${t.id}_$i" }) { index, track ->
                     TrackRow(
                         track,
                         onLongClick = { menuTrack = track },
                         onClick = {
-                            app.player.play(p.tracks, index)
+                            app.player.play(p.tracks, index, 0, playlistId)
                             onOpenPlayer()
                         },
                     )
