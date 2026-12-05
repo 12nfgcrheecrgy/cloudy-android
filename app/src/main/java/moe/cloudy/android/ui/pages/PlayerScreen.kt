@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -72,7 +73,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import coil.compose.AsyncImage
-import moe.cloudy.android.data.netease.refusalReason
 import moe.cloudy.android.player.PlayerRepository
 import moe.cloudy.android.ui.components.CoverBackdrop
 import moe.cloudy.android.ui.components.rememberCoverColors
@@ -90,6 +90,7 @@ fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     var showQueue by remember { mutableStateOf(false) }
     val floatingLyricsOn by moe.cloudy.android.player.FloatingLyricsService.running.collectAsStateWithLifecycle()
+    val liked by app.likes.liked.collectAsStateWithLifecycle()
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
@@ -104,19 +105,20 @@ fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
                 actions = {
                     if (track != null) {
                         if (track.localPath.isEmpty()) {
+                            val isLiked = track.id in liked
                             IconButton(onClick = {
                                 scope.launch {
-                                    runCatching { app.netease.like(track.id, true) }
-                                        .onSuccess { snackbar.showSnackbar("已喜欢") }
-                                        .onFailure {
-                                            // NetEase's own reason when it gives a short one.
-                                            snackbar.showSnackbar(
-                                                "喜欢失败：" + (refusalReason(it) ?: it.message ?: "网络错误"),
-                                            )
-                                        }
+                                    // NetEase's own reason when it gives a short one.
+                                    val failure = app.likes.setLiked(track.id, !isLiked)
+                                    snackbar.showSnackbar(
+                                        failure ?: if (isLiked) "已取消喜欢" else "已喜欢",
+                                    )
                                 }
                             }) {
-                                Icon(Icons.Filled.FavoriteBorder, contentDescription = "喜欢")
+                                Icon(
+                                    if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                    contentDescription = if (isLiked) "取消喜欢" else "喜欢",
+                                )
                             }
                             IconButton(onClick = { app.download.enqueue(track) }) {
                                 Icon(Icons.Filled.Download, contentDescription = "下载")

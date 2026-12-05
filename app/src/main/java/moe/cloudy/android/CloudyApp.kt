@@ -13,6 +13,7 @@ import moe.cloudy.android.audio.AudioEffects
 import moe.cloudy.android.data.download.DownloadRepository
 import moe.cloudy.android.data.local.LocalLibrary
 import moe.cloudy.android.data.netease.AccountRepository
+import moe.cloudy.android.data.netease.LikeRepository
 import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.store.SettingsRepository
 import moe.cloudy.android.player.PlayerRepository
@@ -32,6 +33,8 @@ class CloudyApp : Application() {
         private set
     lateinit var account: AccountRepository
         private set
+    lateinit var likes: LikeRepository
+        private set
     lateinit var player: PlayerRepository
         private set
     lateinit var localLibrary: LocalLibrary
@@ -48,6 +51,7 @@ class CloudyApp : Application() {
         settings = SettingsRepository(this)
         netease = NeteaseClient(this)
         account = AccountRepository(netease)
+        likes = LikeRepository(netease, account)
         // The stored level is read once for the first state; changes flow to the player.
         val initialLevel = runCatching { runBlocking { settings.settings.first().level } }
             .getOrDefault("exhigh")

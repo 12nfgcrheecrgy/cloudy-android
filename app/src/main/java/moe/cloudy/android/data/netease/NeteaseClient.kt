@@ -18,6 +18,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -609,6 +610,57 @@ class NeteaseClient(context: Context) {
     }
 
     // ---- account actions ----
+
+    /** The ids of the listener's liked songs, as their library has them. */
+    suspend fun likedIds(uid: Long): Set<Long> {
+        val root = eapiPost("/api/song/like/get", buildJsonObject { put("uid", uid.toString()) })
+        val code = root.jsonObject["code"]?.jsonPrimitive?.intOrNull ?: 0
+        if (code != 200) throw NeteaseException("netease: liked songs: code $code", code)
+        return root.jsonObject["ids"]?.jsonArray
+            ?.mapNotNull { it.jsonPrimitive.longOrNull }?.toSet() ?: emptySet()
+    }
+
+    /**
+     * Adds songs to the listener's playlist pid, at its top. Returns false when
+     * every song was in it already.
+     */
+    suspend fun addToPlaylist(pid: Long, songs: List<Long>): Boolean =
+        manipulate("add", pid, songs)
+
+    /** Takes songs out of the listener's playlist pid. */
+    suspend fun removeFromPlaylist(pid: Long, songs: List<Long>) {
+        manipulate("del", pid, songs)
+    }
+
+    /**
+     * Edits a playlist through the website's weapi, which keeps the edit; the
+     * eapi answered 200 and the songs were gone a day later.
+     */
+    private suspend fun manipulate(op: String, pid: Long, songs: List<Long>): Boolean {
+        suspend fun send(ids: List<Long>): JsonElement = weapiPost(
+            "/api/playlist/manipulate/tracks",
+            buildJsonObject {
+                put("op", op)
+                put("pid", pid.toString())
+                put("trackIds", ids.toString())
+                put("imme", "true")
+            },
+        )
+        var root = send(songs)
+        var code = root.jsonObject["code"]?.jsonPrimitive?.intOrNull ?: 0
+        // Some playlists refuse a list once, and take it twice over.
+        if (code == 512) {
+            root = send(songs + songs)
+            code = root.jsonObject["code"]?.jsonPrimitive?.intOrNull ?: 0
+        }
+        val msg = root.jsonObject["msg"]?.jsonPrimitive?.contentOrNull
+            ?: root.jsonObject["message"]?.jsonPrimitive?.contentOrNull ?: ""
+        return when (code) {
+            200 -> true
+            502 -> false
+            else -> throw NeteaseException("netease: $op playlist songs: code $code $msg", code, msg = msg)
+        }
+    }
 
     /** Likes a song, adding it to the listener's liked songs, or unlikes it. */
     suspend fun like(id: Long, like: Boolean) {

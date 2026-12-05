@@ -235,6 +235,35 @@ class PlayerRepository(
 
     fun next() = advance(auto = false)
 
+    /** Puts a song after the one playing, to be heard next. */
+    fun playNext(track: Track) {
+        val s = _state.value
+        if (s.index < 0) {
+            play(listOf(track), 0)
+            return
+        }
+        var cur = s.index
+        val had = s.queue.indexOfFirst { it.id == track.id }
+        // The song playing is next by itself; the song comes once otherwise.
+        if (had == cur) return
+        val queue = s.queue.toMutableList()
+        if (had >= 0) {
+            queue.removeAt(had)
+            if (had < cur) cur -= 1
+        }
+        val at = (cur + 1).coerceAtMost(queue.size)
+        queue.add(at, track)
+        _state.update { it.copy(queue = queue, index = cur) }
+        persist()
+    }
+
+    /** Plays the song playing again from its start. */
+    fun replay() {
+        if (_state.value.track == null) return
+        seekTo(0)
+        resume()
+    }
+
     fun previous() {
         val s = _state.value
         if (s.queue.isEmpty()) return

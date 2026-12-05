@@ -32,28 +32,28 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
-import moe.cloudy.android.data.netease.NeteaseClient
+import moe.cloudy.android.CloudyApp
 import moe.cloudy.android.data.netease.Playlist
 import moe.cloudy.android.data.netease.Track
-import moe.cloudy.android.player.PlayerRepository
+import moe.cloudy.android.ui.components.SongMenuSheet
 import moe.cloudy.android.ui.components.TrackRow
 
 /** 歌单详情：封面、名字与歌曲，点一首就从它开始放。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlaylistDetailScreen(
-    netease: NeteaseClient,
-    player: PlayerRepository,
+    app: CloudyApp,
     playlistId: Long,
     onBack: () -> Unit,
     onOpenPlayer: () -> Unit,
 ) {
     var playlist by remember { mutableStateOf<Playlist?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var menuTrack by remember { mutableStateOf<Track?>(null) }
 
     LaunchedEffect(playlistId) {
         error = null
-        runCatching { netease.playlistDetail(playlistId) }
+        runCatching { app.netease.playlistDetail(playlistId) }
             .onSuccess { playlist = it }
             .onFailure { error = it.message ?: "加载失败" }
     }
@@ -101,12 +101,32 @@ fun PlaylistDetailScreen(
                     }
                 }
                 itemsIndexed(p.tracks, key = { i, t -> "${t.id}_$i" }) { index, track ->
-                    TrackRow(track, onClick = {
-                        player.play(p.tracks, index)
-                        onOpenPlayer()
-                    })
+                    TrackRow(
+                        track,
+                        onLongClick = { menuTrack = track },
+                        onClick = {
+                            app.player.play(p.tracks, index)
+                            onOpenPlayer()
+                        },
+                    )
                 }
             }
+        }
+        menuTrack?.let { track ->
+            SongMenuSheet(
+                app = app,
+                track = track,
+                playlistId = playlistId,
+                onRemoved = {
+                    playlist = playlist?.let { pl ->
+                        pl.copy(
+                            tracks = pl.tracks.filter { it.id != track.id },
+                            trackCount = (pl.trackCount - 1).coerceAtLeast(0),
+                        )
+                    }
+                },
+                onDismiss = { menuTrack = null },
+            )
         }
     }
 }

@@ -197,8 +197,7 @@ fun CloudyNavHost(app: CloudyApp) {
             ) { entry ->
                 val id = entry.arguments?.getLong("id") ?: return@composable
                 PlaylistDetailScreen(
-                    netease = app.netease,
-                    player = app.player,
+                    app = app,
                     playlistId = id,
                     onBack = { navController.popBackStack() },
                     onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
@@ -210,8 +209,7 @@ fun CloudyNavHost(app: CloudyApp) {
             ) { entry ->
                 val id = entry.arguments?.getLong("id") ?: return@composable
                 AlbumScreen(
-                    netease = app.netease,
-                    player = app.player,
+                    app = app,
                     albumId = id,
                     onBack = { navController.popBackStack() },
                     onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },

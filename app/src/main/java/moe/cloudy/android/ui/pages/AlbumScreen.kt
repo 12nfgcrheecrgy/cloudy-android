@@ -32,10 +32,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import moe.cloudy.android.ui.components.sizedCover
+import moe.cloudy.android.CloudyApp
 import moe.cloudy.android.data.netease.AlbumProfile
-import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.netease.Track
-import moe.cloudy.android.player.PlayerRepository
+import moe.cloudy.android.ui.components.SongMenuSheet
 import moe.cloudy.android.ui.components.TrackRow
 import java.time.Instant
 import java.time.ZoneId
@@ -44,8 +44,7 @@ import java.time.ZoneId
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AlbumScreen(
-    netease: NeteaseClient,
-    player: PlayerRepository,
+    app: CloudyApp,
     albumId: Long,
     onBack: () -> Unit,
     onOpenPlayer: () -> Unit,
@@ -53,9 +52,10 @@ fun AlbumScreen(
     var album by remember { mutableStateOf<AlbumProfile?>(null) }
     var songs by remember { mutableStateOf<List<Track>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
+    var menuTrack by remember { mutableStateOf<Track?>(null) }
 
     LaunchedEffect(albumId) {
-        runCatching { netease.albumDetail(albumId) }
+        runCatching { app.netease.albumDetail(albumId) }
             .onSuccess { (a, s) ->
                 album = a
                 songs = s
@@ -110,12 +110,20 @@ fun AlbumScreen(
                     }
                 }
                 itemsIndexed(songs, key = { i, t -> "${t.id}_$i" }) { index, track ->
-                    TrackRow(track, index) {
-                        player.play(songs, index)
-                        onOpenPlayer()
-                    }
+                    TrackRow(
+                        track,
+                        index,
+                        onLongClick = { menuTrack = track },
+                        onClick = {
+                            app.player.play(songs, index)
+                            onOpenPlayer()
+                        },
+                    )
                 }
             }
+        }
+        menuTrack?.let { track ->
+            SongMenuSheet(app = app, track = track, onDismiss = { menuTrack = null })
         }
     }
 }
