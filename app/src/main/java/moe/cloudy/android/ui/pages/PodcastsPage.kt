@@ -117,8 +117,7 @@ fun PodcastsPage(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PodcastDetailPage(
-    netease: NeteaseClient,
-    player: moe.cloudy.android.player.PlayerRepository,
+    app: moe.cloudy.android.CloudyApp,
     podcastId: Long,
     onBack: () -> Unit,
     onOpenPlayer: () -> Unit,
@@ -128,6 +127,9 @@ fun PodcastDetailPage(
     var more by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
+    var commentsOpen by remember { mutableStateOf(false) }
+    val netease = app.netease
+    val player = app.player
 
     LaunchedEffect(podcastId) {
         runCatching {
@@ -182,6 +184,14 @@ fun PodcastDetailPage(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            Text(
+                                "订阅 ${moe.cloudy.android.ui.components.countText(pod.subCount.toInt())} · " +
+                                    "评论 ${moe.cloudy.android.ui.components.countText(pod.commentCount)} · " +
+                                    "分享 ${moe.cloudy.android.ui.components.countText(pod.shareCount)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.clickable { commentsOpen = true },
+                            )
                         }
                     }
                 }
@@ -202,6 +212,14 @@ fun PodcastDetailPage(
                     }
                 }
             }
+        }
+        if (commentsOpen) {
+            moe.cloudy.android.ui.components.CommentsSheet(
+                app = app,
+                thread = moe.cloudy.android.data.netease.podcastThread(podcastId),
+                title = podcast?.name ?: "播客评论",
+                onDismiss = { commentsOpen = false },
+            )
         }
     }
 }

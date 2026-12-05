@@ -323,6 +323,8 @@ data class Podcast(
     val dj: User = User(),
     @SerialName("programCount") val programCount: Int = 0,
     @SerialName("subCount") val subCount: Long = 0,
+    @SerialName("commentCount") val commentCount: Int = 0,
+    @SerialName("shareCount") val shareCount: Int = 0,
     @SerialName("playCount") val playCount: Double = 0.0,
     /** The listener subscribed. */
     val subed: Boolean = false,

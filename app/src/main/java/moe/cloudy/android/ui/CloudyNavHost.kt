@@ -274,8 +274,7 @@ fun CloudyNavHost(app: CloudyApp) {
             ) { entry ->
                 val id = entry.arguments?.getLong("id") ?: return@composable
                 PodcastDetailPage(
-                    netease = app.netease,
-                    player = app.player,
+                    app = app,
                     podcastId = id,
                     onBack = { navController.popBackStack() },
                     onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
