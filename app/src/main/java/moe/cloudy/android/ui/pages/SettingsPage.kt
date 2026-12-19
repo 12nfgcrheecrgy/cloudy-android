@@ -108,7 +108,20 @@ private val MotionChoices = listOf(
 private val MaterialChoices = listOf(
     "solid" to "纯色",
     "translucent" to "半透明",
-    "glass" to "模糊玻璃",
+    "glass" to "玻璃感",
+)
+
+private val DesktopLyricFontChoices = listOf(
+    "default" to "默认",
+    "serif" to "衬线",
+    "mono" to "等宽",
+)
+
+private val DesktopLyricColorChoices = listOf(
+    "auto" to "白色",
+    "white" to "纯白",
+    "black" to "黑色",
+    "accent" to "主题色",
 )
 
 private val BackdropChoices = listOf(
@@ -303,18 +316,12 @@ private fun PlaybackSettings(
         }
     }
     if (current.transition == "smart") {
-        SettingRow("使用完全体", "下载 AI 模型，听出每一拍、每一小节并分离人声与鼓；换歌前后会多占内存和 CPU") {
-            SwitchControl(current.automixFull) { scope.launch { settings.setAutomixFull(it) } }
-        }
-        if (current.automixFull) WarnLine("完全体需要下载模型；仅支持 arm64-v8a，内存不足时会自动降级")
-        SettingRow("鼓点加花", "在接歌处加入干净的鼓点过渡") {
-            SwitchControl(current.buildUp) { scope.launch { settings.setBuildUp(it) } }
-        }
+        WarnLine("Android 版暂未提供完全体 AI 模型与鼓点加花，这里使用基础过渡")
     }
     SettingRow("音量均衡", "按每首歌的响度调整音量，幅度不会盖过歌本身") {
         SwitchControl(current.normalize) { scope.launch { settings.setNormalize(it) } }
     }
-    SettingRow("高保真播放", "关闭音效与响度均衡，显示当前输出设备和格式；Android 不提供声卡独占") {
+    SettingRow("高保真播放", "关闭音效与响度均衡；Android 不提供声卡独占") {
         SwitchControl(current.highFidelity) { scope.launch { settings.setHighFidelity(it) } }
     }
     SettingRow("在进度条上标出副歌", "正在播放的歌曲可在菜单里跳到副歌") {
@@ -488,7 +495,7 @@ private fun AppearanceSettings(
     SettingRow("颜色跟随封面", "播放页和部分页面底色从当前封面取色") {
         SwitchControl(current.colorFollowCover) { scope.launch { settings.setColorFollowCover(it) } }
     }
-    SettingRow("材质", "纯色、半透明，或在支持的设备上使用实时模糊") {
+    SettingRow("材质", "纯色或半透明表面；Android 上不做窗外模糊") {
         ChoiceControl(
             value = MaterialChoices.firstOrNull { it.first == current.material }?.second ?: "纯色",
             options = MaterialChoices.map { it.second },
@@ -544,9 +551,9 @@ private fun AppearanceSettings(
             },
         )
     }
-    SettingRow("中文") { FontChoice(current.fontZh, settings, scope, settings::setFontZh) }
-    SettingRow("英文") { FontChoice(current.fontEn, settings, scope, settings::setFontEn) }
-    SettingRow("日文") { FontChoice(current.fontJa, settings, scope, settings::setFontJa) }
+    SettingRow("字体", "系统 / 衬线 / 等宽；Android 版暂时统一使用一个字体族，尚未按语言分别设置") {
+        FontChoice(current.fontZh, settings, scope, settings::setFontZh)
+    }
     SettingSection("动效")
     SettingRow("动效强度", "减少或关闭面板、封面和歌词动画；系统省电模式也会减少动画") {
         ChoiceControl(
@@ -628,11 +635,22 @@ private fun LyricsSettings(
         )
     }
     SettingRow("竖排") { SwitchControl(current.desktopLyricsVertical) { scope.launch { settings.setDesktopLyricsVertical(it) } } }
-    SettingRow("锁定（鼠标穿透）", "锁定后不能拖动；从悬浮窗的解锁按钮或通知解除") {
+    SettingRow("锁定（鼠标穿透）", "锁定后不能拖动；在这个设置里关闭即可解锁") {
         SwitchControl(current.desktopLyricsLocked) { scope.launch { settings.setDesktopLyricsLocked(it) } }
     }
-    SettingRow("锁定后隐藏解锁按钮", "避免不小心点到解锁；可在设置里关闭") {
-        SwitchControl(current.desktopLyricsHideUnlock) { scope.launch { settings.setDesktopLyricsHideUnlock(it) } }
+    SettingRow("字体") {
+        ChoiceControl(
+            value = DesktopLyricFontChoices.firstOrNull { it.first == current.desktopLyricsFont }?.second ?: "默认",
+            options = DesktopLyricFontChoices.map { it.second },
+            onChoose = { i -> scope.launch { settings.setDesktopLyricsFont(DesktopLyricFontChoices[i].first) } },
+        )
+    }
+    SettingRow("颜色") {
+        ChoiceControl(
+            value = DesktopLyricColorChoices.firstOrNull { it.first == current.desktopLyricsColor }?.second ?: "白色",
+            options = DesktopLyricColorChoices.map { it.second },
+            onChoose = { i -> scope.launch { settings.setDesktopLyricsColor(DesktopLyricColorChoices[i].first) } },
+        )
     }
     SettingSection("迷你窗")
     SettingRow("固定在桌面", "显示悬浮迷你播放器；Android 悬浮窗位于其他应用之上") {
