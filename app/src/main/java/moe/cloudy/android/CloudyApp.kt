@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import moe.cloudy.android.audio.AudioEffects
+import moe.cloudy.android.audio.AudioEngine
 import moe.cloudy.android.data.download.DownloadRepository
 import moe.cloudy.android.data.local.LocalLibrary
 import moe.cloudy.android.data.listen.ListenLogRepository
@@ -65,17 +65,19 @@ class CloudyApp : Application() {
         account = AccountRepository(netease)
         likes = LikeRepository(netease, account)
         db = Room.databaseBuilder(this, AppDatabase::class.java, "cloudy.db").build()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        listenLog = ListenLogRepository(db, netease, scope)
         // The stored level is read once for the first state; changes flow to the player.
         val initialLevel = runCatching { runBlocking { settings.settings.first().level } }
             .getOrDefault("exhigh")
-        player = PlayerRepository(this, netease, initialLevel)
+        player = PlayerRepository(this, netease, initialLevel, listenLog) {
+            account.profile.value?.userId?.takeIf { it > 0 } ?: 0L
+        }
         player.connect()
         resume = ResumeRepository(this, player)
         localLibrary = LocalLibrary(this)
         download = DownloadRepository(this, netease) { player.state.value.level }
         recognizer = Recognizer(this)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-        listenLog = ListenLogRepository(db, netease, scope)
         sleepTimer = SleepTimer(scope) { player.pause() }
         if (netease.hasSession) account.refresh()
         scope.launch {
@@ -83,9 +85,8 @@ class CloudyApp : Application() {
         }
         scope.launch {
             settings.settings.collect { s ->
-                AudioEffects.toggle(s.effectsOn)
-                AudioEffects.choosePreset(s.effectPreset)
-                AudioEffects.chooseBassDb(s.bassDb)
+                AudioEngine.configure(s)
+                player.applySettings(s)
             }
         }
     }

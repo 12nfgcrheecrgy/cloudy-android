@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -55,6 +56,7 @@ import moe.cloudy.android.data.netease.SearchResult
 import moe.cloudy.android.data.netease.SearchType
 import moe.cloudy.android.data.netease.Suggestions
 import moe.cloudy.android.data.netease.Track
+import moe.cloudy.android.data.netease.Podcast
 import moe.cloudy.android.player.PlayerRepository
 import moe.cloudy.android.ui.components.TrackRow
 
@@ -68,6 +70,8 @@ fun SearchPage(
     onOpenPlaylist: (Long) -> Unit,
     onOpenAlbum: (Long) -> Unit,
     onOpenArtist: (Long) -> Unit,
+    onOpenUser: (Long) -> Unit = {},
+    onOpenPodcast: (Long) -> Unit = {},
 ) {
     var query by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(SearchType.SONGS) }
@@ -128,8 +132,22 @@ fun SearchPage(
                         lastSubmitted = null
                     }
                 },
-                placeholder = { Text("搜索歌曲、歌手、专辑、歌单") },
+                placeholder = { Text("搜索歌曲、歌手、专辑、歌单、播客") },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = {
+                            query = ""
+                            result = null
+                            suggestions = null
+                            searched = false
+                            lastSubmitted = null
+                            error = null
+                        }) {
+                            Icon(Icons.Filled.Clear, contentDescription = "清除")
+                        }
+                    }
+                },
                 singleLine = true,
                 shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
                 colors = androidx.compose.material3.TextFieldDefaults.colors(
@@ -146,7 +164,7 @@ fun SearchPage(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(SearchType.entries.filter { it != SearchType.USERS }) { t ->
+                items(SearchType.entries) { t ->
                     FilterChip(
                         selected = t == type,
                         onClick = {
@@ -181,6 +199,8 @@ fun SearchPage(
                     onOpenPlaylist = onOpenPlaylist,
                     onOpenAlbum = onOpenAlbum,
                     onOpenArtist = onOpenArtist,
+                    onOpenUser = onOpenUser,
+                    onOpenPodcast = onOpenPodcast,
                 )
             }
         }
@@ -196,12 +216,28 @@ private fun SearchResults(
     onOpenPlaylist: (Long) -> Unit,
     onOpenAlbum: (Long) -> Unit,
     onOpenArtist: (Long) -> Unit,
+    onOpenUser: (Long) -> Unit,
+    onOpenPodcast: (Long) -> Unit,
 ) {
+    val (songs, original) = if (type == SearchType.SONGS) originalFirst(result.songs) else result.songs to 0L
     LazyColumn(modifier = Modifier.fillMaxSize()) {
         when (type) {
-            SearchType.SONGS -> itemsIndexed(result.songs) { index, track ->
-                TrackRow(track, index) {
-                    player.play(result.songs, index)
+            SearchType.SONGS -> itemsIndexed(songs) { index, track ->
+                TrackRow(
+                    track,
+                    index,
+                    trailing = {
+                        if (track.id == original) {
+                            Text(
+                                "原唱",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 6.dp),
+                            )
+                        }
+                    },
+                ) {
+                    player.play(songs, index)
                     onOpenPlayer()
                 }
             }
@@ -221,13 +257,32 @@ private fun SearchResults(
                 }
             }
             SearchType.USERS -> {
-                // 用户页在 M3 之后
+                items(result.users) { user ->
+                    CatalogRow(user.nickname, "用户", user.avatarUrl) { onOpenUser(user.userId) }
+                }
             }
             SearchType.PODCASTS -> items(result.podcasts) { podcast ->
-                CatalogRow(podcast.name, "${podcast.programCount} 期", podcast.picUrl) { }
+                CatalogRow(podcast.name, "${podcast.programCount} 期", podcast.picUrl) { onOpenPodcast(podcast.id) }
             }
         }
     }
+}
+
+/**
+ * Puts first the song most of a search's covers are of, marked 原唱; the
+ * desktop's originalFirst. The original itself may be absent from the page.
+ */
+private fun originalFirst(songs: List<Track>): Pair<List<Track>, Long> {
+    val covers = mutableMapOf<Long, Int>()
+    for (t in songs) {
+        val id = t.origin?.songId ?: 0
+        if (id != 0L) covers[id] = (covers[id] ?: 0) + 1
+    }
+    val original = covers.maxByOrNull { it.value }?.takeIf { it.value > 0 }?.key ?: 0L
+    if (original == 0L) return songs to 0L
+    val i = songs.indexOfFirst { it.id == original }
+    if (i < 0) return songs to original
+    return (listOf(songs[i]) + songs.filterIndexed { index, _ -> index != i }) to original
 }
 
 @Composable
@@ -259,7 +314,7 @@ private fun SuggestionsList(
 }
 
 @Composable
-private fun CatalogRow(title: String, subtitle: String, cover: String, leading: String? = null, onClick: () -> Unit) {
+fun CatalogRow(title: String, subtitle: String, cover: String, leading: String? = null, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()

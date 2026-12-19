@@ -121,7 +121,7 @@ data class Settings(
 )
 
 /** How the home page's modules are named, in the order they start in. */
-val DefaultHomeOrder = listOf("daily", "featured", "recent")
+val DefaultHomeOrder = listOf("daily", "style", "radar", "fm", "weekly", "featured", "recent")
 
 /** What a home module is called in the settings. */
 fun homeModuleName(id: String): String = when (id) {

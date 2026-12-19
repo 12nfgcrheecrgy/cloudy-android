@@ -22,13 +22,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import moe.cloudy.android.data.netease.NeteaseClient
+import moe.cloudy.android.data.netease.chorusOf
 import moe.cloudy.android.data.netease.secureUrl
 import moe.cloudy.android.data.netease.Track
+import moe.cloudy.android.data.listen.ListenLogRepository
+import moe.cloudy.android.data.store.Settings
 import moe.cloudy.android.lyrics.Line
 import moe.cloudy.android.lyrics.LyricsParser
 import java.io.File
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
+import kotlin.math.min
+import kotlin.math.pow
 
 /** What the player shows: the queue, where it is, and the lyrics of the track. */
 data class PlayerState(
@@ -46,6 +51,9 @@ data class PlayerState(
     val shuffle: Boolean = false,
     /** The playlist the queue was played from, for going on where it was left. */
     val source: Long? = null,
+    /** Where NetEase marks the chorus, or -1 when it does not. */
+    val chorusStartMs: Long = -1,
+    val chorusEndMs: Long = -1,
 ) {
     val track: Track? get() = queue.getOrNull(index)
 }
@@ -60,6 +68,8 @@ class PlayerRepository(
     private val context: Context,
     private val netease: NeteaseClient,
     initialLevel: String = "exhigh",
+    private val listenLog: ListenLogRepository? = null,
+    private val accountId: () -> Long = { 0L },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val _state = MutableStateFlow(restore(initialLevel))
@@ -71,6 +81,15 @@ class PlayerRepository(
     private var pollJob: Job? = null
     private var lyricsGen = 0
     private var fadeJob: Job? = null
+    private var userSettings: Settings = Settings()
+    private var masterFade = 1f
+    private var normalizeGain = 1f
+    private var trackGainDb = 0.0
+    private var chorusGen = 0
+    private var listenEventId: Long? = null
+    private var listenAccountId = 0L
+    private var listenBasePos = 0L
+    private var lastReportAt = 0L
 
     private val disconnectListener = object : MediaController.Listener {
         override fun onDisconnected(controller: MediaController) {
@@ -128,9 +147,38 @@ class PlayerRepository(
         startPlay(queue, index, startPositionMs, source)
     }
 
+    /** The listener's choices that shape playback: fade, transition and normalization. */
+    fun applySettings(settings: Settings) {
+        val wasOff = userSettings.transition == "off"
+        userSettings = settings
+        if (settings.transition == "off" || settings.highFidelity) {
+            fadeJob?.cancel()
+            masterFade = 1f
+        }
+        recomputeGain()
+        if (settings.transition == "off" && !wasOff) masterFade = 1f
+        updateVolume()
+    }
+
+    private fun recomputeGain() {
+        normalizeGain = if (userSettings.normalize && !userSettings.highFidelity && trackGainDb != 0.0) {
+            // NetEase gives a gain in dB with the stream; keep it sane so a
+            // bad answer never silences or distorts a song.
+            10.0.pow(trackGainDb / 20.0).toFloat().coerceIn(0.2f, 1f)
+        } else {
+            1f
+        }
+    }
+
+    private fun updateVolume() {
+        controller?.volume = (masterFade * normalizeGain).coerceIn(0f, 1f)
+    }
+
     /** Plays queue[index], noting the playlist it came from, or none. */
     private fun startPlay(queue: List<Track>, index: Int, startPositionMs: Long, source: Long?) {
         if (index !in queue.indices) return
+        updateListenHeard()
+        listenEventId = null
         val gen = ++playGen
         val track = queue[index]
         _state.update {
@@ -141,10 +189,24 @@ class PlayerRepository(
                 error = null,
                 loading = true,
                 positionMs = startPositionMs,
+                chorusStartMs = -1,
+                chorusEndMs = -1,
             )
         }
         persist()
         loadLyrics(track)
+        loadChorus(track)
+        val acct = accountId()
+        if (acct >= 0) {
+            scope.launch {
+                val id = runCatching { listenLog?.start(track, acct, source) }.getOrNull()
+                if (gen == playGen && id != null) {
+                    listenEventId = id
+                    listenAccountId = acct
+                    listenBasePos = startPositionMs
+                }
+            }
+        }
         scope.launch {
             val c = awaitController() ?: run {
                 _state.update { it.copy(loading = false, error = "播放服务未就绪") }
@@ -152,6 +214,8 @@ class PlayerRepository(
             }
             val item: MediaItem = if (track.localPath.isNotEmpty()) {
                 if (gen != playGen) return@launch
+                trackGainDb = 0.0
+                recomputeGain()
                 MediaItem.Builder()
                     .setMediaId("local:${track.id}")
                     .setUri(android.net.Uri.fromFile(java.io.File(track.localPath)))
@@ -172,6 +236,9 @@ class PlayerRepository(
                     return@launch
                 }
                 if (gen != playGen) return@launch
+                trackGainDb = result.gain
+                recomputeGain()
+                updateVolume()
                 MediaItem.Builder()
                     .setMediaId(track.id.toString())
                     .setUri(result.url)
@@ -192,6 +259,7 @@ class PlayerRepository(
     }
 
     fun pause() {
+        updateListenHeard()
         fadeOutAnd { controller?.pause() }
     }
 
@@ -208,11 +276,27 @@ class PlayerRepository(
     private fun fadeIn() {
         val c = controller ?: return
         fadeJob?.cancel()
+        val settings = userSettings
+        val ms = when {
+            settings.transition == "off" -> 0
+            settings.transition == "smart" -> 700
+            else -> min(2000, settings.crossfadeSec * 1000)
+        }
+        if (ms <= 0) {
+            masterFade = 1f
+            updateVolume()
+            return
+        }
+        masterFade = 0f
         fadeJob = scope.launch {
-            for (i in 0..10) {
-                c.volume = i / 10f
-                delay(25)
+            val steps = 24
+            for (i in 1..steps) {
+                masterFade = i.toFloat() / steps
+                updateVolume()
+                delay((ms / steps).toLong().coerceAtLeast(1))
             }
+            masterFade = 1f
+            updateVolume()
         }
     }
 
@@ -221,13 +305,15 @@ class PlayerRepository(
         fadeJob?.cancel()
         fadeJob = scope.launch {
             for (i in 10 downTo 0) {
-                c.volume = i / 10f
+                masterFade = i / 10f
+                updateVolume()
                 delay(20)
             }
             then()
             // A notification's play bypasses fadeIn until the listener runs;
             // never leave the controller silently at zero volume.
-            c.volume = 1f
+            masterFade = 1f
+            updateVolume()
         }
     }
 
@@ -350,7 +436,36 @@ class PlayerRepository(
     fun savePosition() {
         val c = controller ?: return
         _state.update { it.copy(positionMs = c.currentPosition.coerceAtLeast(0)) }
+        updateListenHeard()
         persist()
+    }
+
+    /** Adds the part of the song heard since it started to the listening ledger. */
+    private fun updateListenHeard() {
+        val id = listenEventId ?: return
+        val pos = _state.value.positionMs.coerceAtLeast(0)
+        val heard = (pos - listenBasePos).coerceAtLeast(0)
+        scope.launch { runCatching { listenLog?.heard(id, heard, listenAccountId) } }
+    }
+
+    /** Jumps to NetEase's marked chorus of the song playing. */
+    fun seekToChorus() {
+        val s = _state.value
+        if (s.chorusStartMs >= 0) seekTo(s.chorusStartMs)
+    }
+
+    private fun loadChorus(track: Track) {
+        val gen = ++chorusGen
+        if (track.localPath.isNotEmpty()) return
+        scope.launch {
+            val found = withContext(Dispatchers.IO) {
+                runCatching { netease.chorusOf(track.id) }.getOrNull()
+            }
+            if (gen != chorusGen) return@launch
+            if (found != null) {
+                _state.update { it.copy(chorusStartMs = found.first, chorusEndMs = found.second) }
+            }
+        }
     }
 
     private fun loadLyrics(track: Track) {
@@ -393,6 +508,31 @@ class PlayerRepository(
                     val dur = c.duration.takeIf { it > 0 } ?: 0
                     if (pos != _state.value.positionMs || dur != _state.value.durationMs) {
                         _state.update { it.copy(positionMs = pos, durationMs = dur) }
+                    }
+                    // 淡入淡出: as a song nears its end its sound recedes over
+                    // the configured seconds; the next one comes in on fadeIn.
+                    val settings = userSettings
+                    if (c.isPlaying && settings.transition != "off" && dur > 0) {
+                        val fadeMs = when (settings.transition) {
+                            "smart" -> min(3000, settings.crossfadeSec * 1000)
+                            else -> settings.crossfadeSec * 1000
+                        }
+                        val remaining = dur - pos
+                        if (fadeMs > 0 && remaining in 1..fadeMs && (fadeJob?.isActive != true)) {
+                            masterFade = (remaining.toFloat() / fadeMs).coerceIn(0.02f, 1f)
+                            updateVolume()
+                        }
+                    }
+                    // Report the play to NetEase's listening record every
+                    // twenty seconds when the listener asked for it.
+                    val now = System.currentTimeMillis()
+                    if (c.isPlaying && now - lastReportAt > 20_000) {
+                        lastReportAt = now
+                        updateListenHeard()
+                        val uid = accountId()
+                        if (uid > 0 && userSettings.scrobble) {
+                            scope.launch { runCatching { listenLog?.report(uid, true) } }
+                        }
                     }
                 }
                 delay(500)

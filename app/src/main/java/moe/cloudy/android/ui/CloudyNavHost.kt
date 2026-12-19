@@ -51,6 +51,7 @@ import moe.cloudy.android.CloudyApp
 import moe.cloudy.android.data.netease.Track
 import moe.cloudy.android.player.PlayerState
 import moe.cloudy.android.ui.pages.AlbumScreen
+import moe.cloudy.android.ui.pages.AnalysisPage
 import moe.cloudy.android.ui.pages.CloudPage
 import moe.cloudy.android.ui.pages.PodcastDetailPage
 import moe.cloudy.android.ui.pages.PodcastsPage
@@ -58,6 +59,13 @@ import moe.cloudy.android.ui.pages.DownloadsPage
 import moe.cloudy.android.ui.pages.LocalMusicPage
 import moe.cloudy.android.ui.pages.RecognitionPage
 import moe.cloudy.android.ui.pages.RecentPage
+import moe.cloudy.android.ui.pages.UserPage
+import moe.cloudy.android.ui.pages.StylePage
+import moe.cloudy.android.ui.pages.RadarPage
+import moe.cloudy.android.ui.pages.RadioPage
+import moe.cloudy.android.ui.pages.HistoryPage
+import moe.cloudy.android.ui.pages.ListenPage
+import moe.cloudy.android.ui.pages.WikiPage
 import moe.cloudy.android.ui.pages.ArtistScreen
 import moe.cloudy.android.ui.pages.DiscoveryPage
 import moe.cloudy.android.ui.pages.HomePage
@@ -89,10 +97,19 @@ const val ROUTE_DOWNLOADS = "downloads"
 const val ROUTE_RECOGNIZE = "recognize"
 const val ROUTE_PODCASTS = "podcasts"
 const val ROUTE_PODCAST = "podcast/{id}"
+const val ROUTE_ANALYSIS = "analysis"
+const val ROUTE_USER = "user/{id}"
+const val ROUTE_STYLE = "style"
+const val ROUTE_RADAR = "radar"
+const val ROUTE_RADIO = "radio"
+const val ROUTE_HISTORY = "history"
+const val ROUTE_LISTEN = "listen"
+const val ROUTE_WIKI = "wiki/{id}"
 
 fun playlistRoute(id: Long): String = "playlist/$id"
 fun albumRoute(id: Long): String = "album/$id"
 fun artistRoute(id: Long): String = "artist/$id"
+fun userRoute(id: Long): String = "user/$id"
 
 @Composable
 fun CloudyNavHost(app: CloudyApp) {
@@ -145,6 +162,11 @@ fun CloudyNavHost(app: CloudyApp) {
                     onOpenRecent = { navController.navigate(ROUTE_RECENT) },
                     onOpenPlaylist = { id -> navController.navigate(playlistRoute(id)) },
                     settings = app.settings,
+                    onOpenStyle = { navController.navigate(ROUTE_STYLE) },
+                    onOpenRadar = { navController.navigate(ROUTE_RADAR) },
+                    onOpenRadio = { navController.navigate(ROUTE_RADIO) },
+                    onOpenHistory = { navController.navigate(ROUTE_HISTORY) },
+                    onOpenListen = { navController.navigate(ROUTE_LISTEN) },
                 )
             }
             composable(CloudyDestination.DISCOVERY.route) {
@@ -152,6 +174,11 @@ fun CloudyNavHost(app: CloudyApp) {
                     netease = app.netease,
                     onOpenPlaylist = { id -> navController.navigate(playlistRoute(id)) },
                     onOpenPodcasts = { navController.navigate(ROUTE_PODCASTS) },
+                    onOpenStyle = { navController.navigate(ROUTE_STYLE) },
+                    onOpenRadar = { navController.navigate(ROUTE_RADAR) },
+                    onOpenRadio = { navController.navigate(ROUTE_RADIO) },
+                    onOpenHistory = { navController.navigate(ROUTE_HISTORY) },
+                    onOpenListen = { navController.navigate(ROUTE_LISTEN) },
                 )
             }
             composable(CloudyDestination.SEARCH.route) {
@@ -162,6 +189,8 @@ fun CloudyNavHost(app: CloudyApp) {
                     onOpenPlaylist = { id -> navController.navigate(playlistRoute(id)) },
                     onOpenAlbum = { id -> navController.navigate(albumRoute(id)) },
                     onOpenArtist = { id -> navController.navigate(artistRoute(id)) },
+                    onOpenUser = { id -> navController.navigate(userRoute(id)) },
+                    onOpenPodcast = { id -> navController.navigate("podcast/$id") },
                 )
             }
             composable(CloudyDestination.MINE.route) {
@@ -288,7 +317,76 @@ fun CloudyNavHost(app: CloudyApp) {
                 )
             }
             composable(ROUTE_PLAYER) {
-                PlayerScreen(app = app, onBack = { navController.popBackStack() })
+                PlayerScreen(
+                    app = app,
+                    onBack = { navController.popBackStack() },
+                    onOpenAnalysis = { navController.navigate(ROUTE_ANALYSIS) },
+                )
+            }
+            composable(ROUTE_ANALYSIS) {
+                AnalysisPage(app = app, onBack = { navController.popBackStack() })
+            }
+            composable(
+                ROUTE_USER,
+                arguments = listOf(androidx.navigation.navArgument("id") { type = androidx.navigation.NavType.LongType }),
+            ) { entry ->
+                val id = entry.arguments?.getLong("id") ?: return@composable
+                UserPage(
+                    app = app,
+                    userId = id,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlaylist = { p -> navController.navigate(playlistRoute(p)) },
+                )
+            }
+            composable(ROUTE_STYLE) {
+                StylePage(
+                    app = app,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlaylist = { p -> navController.navigate(playlistRoute(p)) },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
+                )
+            }
+            composable(ROUTE_RADAR) {
+                RadarPage(
+                    app = app,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlaylist = { p -> navController.navigate(playlistRoute(p)) },
+                )
+            }
+            composable(ROUTE_RADIO) {
+                RadioPage(
+                    app = app,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
+                )
+            }
+            composable(ROUTE_HISTORY) {
+                HistoryPage(
+                    app = app,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
+                )
+            }
+            composable(ROUTE_LISTEN) {
+                ListenPage(
+                    app = app,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
+                )
+            }
+            composable(
+                ROUTE_WIKI,
+                arguments = listOf(androidx.navigation.navArgument("id") { type = androidx.navigation.NavType.LongType }),
+            ) { entry ->
+                val id = entry.arguments?.getLong("id") ?: return@composable
+                WikiPage(
+                    app = app,
+                    songId = id,
+                    onBack = { navController.popBackStack() },
+                    onOpenPlaylist = { p -> navController.navigate(playlistRoute(p)) },
+                    onOpenArtist = { a -> navController.navigate(artistRoute(a)) },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
+                )
             }
         }
     }

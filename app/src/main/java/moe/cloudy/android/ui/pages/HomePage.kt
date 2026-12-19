@@ -15,7 +15,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import android.os.Build
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -30,22 +34,33 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import moe.cloudy.android.ui.components.sizedCover
 import moe.cloudy.android.data.netease.AccountRepository
 import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.netease.Playlist
 import moe.cloudy.android.data.netease.RecentPlay
+import moe.cloudy.android.data.netease.StyleSongs
 import moe.cloudy.android.data.netease.Track
+import moe.cloudy.android.data.netease.dailyStyleSongs
+import moe.cloudy.android.data.netease.personalFM
+import moe.cloudy.android.data.netease.weekMinutes
+import moe.cloudy.android.data.netease.weekStartOf
 import moe.cloudy.android.data.store.Settings
 import moe.cloudy.android.data.store.SettingsRepository
 import moe.cloudy.android.player.PlayerRepository
@@ -70,13 +85,22 @@ fun HomePage(
     onOpenRecent: () -> Unit,
     onOpenPlaylist: (Long) -> Unit,
     settings: SettingsRepository,
+    onOpenStyle: () -> Unit = {},
+    onOpenRadar: () -> Unit = {},
+    onOpenRadio: () -> Unit = {},
+    onOpenHistory: () -> Unit = {},
+    onOpenListen: () -> Unit = {},
 ) {
     val profile by account.profile.collectAsStateWithLifecycle()
     var daily by remember { mutableStateOf<List<Track>>(emptyList()) }
     var featured by remember { mutableStateOf<List<Playlist>>(emptyList()) }
     var recent by remember { mutableStateOf<List<RecentPlay>>(emptyList()) }
+    var styleSongs by remember { mutableStateOf<StyleSongs?>(null) }
+    var radarLists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
+    var weeklyMinutes by remember { mutableStateOf<Int?>(null) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
 
     val prefs by settings.settings.collectAsStateWithLifecycle(initialValue = Settings())
     val signedIn = profile != null
@@ -92,9 +116,25 @@ fun HomePage(
         val featuredResult = runCatching { netease.featuredPlaylists(12) }
         val dailyResult = if (signedIn) runCatching { netease.dailySongs() } else null
         val recentResult = if (signedIn) runCatching { netease.recentPlays(10) } else null
+        val styleResult = if (signedIn) runCatching { netease.dailyStyleSongs() } else null
+        val weekResult = if (signedIn) {
+            runCatching { netease.weekMinutes(weekStartOf(System.currentTimeMillis()), true) }
+        } else null
+        val radarResult = if (signedIn) {
+            runCatching {
+                coroutineScope {
+                    listOf(3136952023L, 5320167908L, 5362359247L, 5300458264L).map { id ->
+                        async { runCatching { netease.playlistDetail(id) }.getOrNull() }
+                    }.awaitAll()
+                }
+            }
+        } else null
         featured = featuredResult.getOrDefault(emptyList())
         daily = dailyResult?.getOrDefault(emptyList()) ?: emptyList()
         recent = recentResult?.getOrDefault(emptyList()) ?: emptyList()
+        styleSongs = styleResult?.getOrNull()
+        weeklyMinutes = weekResult?.getOrNull()?.let { (days, ok) -> if (ok) days.sum() else null }
+        radarLists = radarResult?.getOrNull()?.filterNotNull() ?: emptyList()
         error = listOfNotNull(
             featuredResult.exceptionOrNull(),
             dailyResult?.exceptionOrNull(),
@@ -109,7 +149,7 @@ fun HomePage(
             return@Scaffold
         }
         Box(modifier = Modifier.fillMaxSize()) {
-            HomeBackground(prefs.background)
+            HomeBackground(prefs.background, prefs.backgroundOpacity, prefs.backgroundBlur, prefs.powerSave)
             LazyColumn(
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(bottom = 16.dp),
@@ -140,7 +180,106 @@ fun HomePage(
                                     tracks = daily,
                                     onPlayAll = { if (daily.isNotEmpty()) player.play(daily, 0) },
                                     onPlay = { index -> player.play(daily, index); onOpenPlayer() },
+                                    onHistory = onOpenHistory,
                                 )
+                            }
+                        }
+                        "style" -> if (signedIn) {
+                            val s = styleSongs
+                            if (s != null && s.songs.isNotEmpty()) {
+                                item {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text("风格推荐", style = MaterialTheme.typography.titleMedium)
+                                        if (s.picked.name.isNotBlank()) {
+                                            Text(
+                                                "  ${s.picked.name}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        androidx.compose.material3.TextButton(onClick = onOpenStyle) { Text("全部") }
+                                    }
+                                }
+                                itemsIndexed(s.songs.take(3), key = { i, t -> "style_${t.id}_$i" }) { index, track ->
+                                    TrackRow(track, null) {
+                                        val queue = s.songs.take(30)
+                                        player.play(queue, queue.indexOfFirst { it.id == track.id }.coerceAtLeast(0))
+                                        onOpenPlayer()
+                                    }
+                                }
+                            }
+                        }
+                        "radar" -> if (signedIn && radarLists.isNotEmpty()) {
+                            item {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("私人雷达", style = MaterialTheme.typography.titleMedium)
+                                    androidx.compose.material3.TextButton(onClick = onOpenRadar) { Text("全部") }
+                                }
+                            }
+                            item {
+                                LazyRow(
+                                    contentPadding = PaddingValues(horizontal = 16.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    items(radarLists, key = { it.id }) { playlist ->
+                                        FeaturedTile(
+                                            playlist = playlist,
+                                            modifier = Modifier.width(130.dp),
+                                            onClick = { onOpenPlaylist(playlist.id) },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        "fm" -> if (signedIn) {
+                            item {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("私人 FM", style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            "按你的口味放下一批歌",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    androidx.compose.material3.TextButton(onClick = {
+                                        scope.launch {
+                                            val fm = runCatching { netease.personalFM() }.getOrNull()
+                                            if (!fm.isNullOrEmpty()) {
+                                                player.play(fm, 0)
+                                                onOpenPlayer()
+                                            }
+                                        }
+                                    }) { Text("播放") }
+                                    androidx.compose.material3.TextButton(onClick = onOpenRadio) { Text("心动模式") }
+                                }
+                            }
+                        }
+                        "weekly" -> if (signedIn) {
+                            item {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("听歌周报", style = MaterialTheme.typography.titleMedium)
+                                        Text(
+                                            weeklyMinutes?.let { total -> "本周已听 $total 分钟" } ?: "本周听了多久、哪些歌",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    androidx.compose.material3.TextButton(onClick = onOpenListen) { Text("查看") }
+                                }
                             }
                         }
                         "featured" -> if (featured.isNotEmpty()) {
@@ -189,20 +328,23 @@ fun HomePage(
 
 /** The listener's own picture behind the home page, dimmed so the words read. */
 @Composable
-private fun HomeBackground(path: String) {
+private fun HomeBackground(path: String, opacity: Float = 0.35f, blur: Boolean = false, powerSave: Boolean = false) {
     if (path.isEmpty()) return
     val file = remember(path) { File(path) }
     if (!file.exists()) return
     AsyncImage(
         model = file,
         contentDescription = null,
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().then(
+            if (blur && !powerSave && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Modifier.blur(22.dp) else Modifier,
+        ),
         contentScale = ContentScale.Crop,
+        alpha = opacity.coerceIn(0f, 1f),
     )
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.74f)),
+            .background(MaterialTheme.colorScheme.background.copy(alpha = (0.78f - 0.5f * opacity).coerceIn(0.2f, 0.78f))),
     )
 }
 
@@ -238,6 +380,7 @@ private fun DailyCard(
     tracks: List<Track>,
     onPlayAll: () -> Unit,
     onPlay: (Int) -> Unit,
+    onHistory: () -> Unit = {},
 ) {
     val shape = RoundedCornerShape(26.dp)
     var expanded by remember { mutableStateOf(false) }
@@ -329,16 +472,21 @@ private fun DailyCard(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            Button(
-                onClick = onPlayAll,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White,
-                    contentColor = Color(0xFF241C14),
-                ),
-                shape = RoundedCornerShape(20.dp),
-                contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-            ) {
-                Text("播放", style = MaterialTheme.typography.labelLarge)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    onClick = onPlayAll,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White,
+                        contentColor = Color(0xFF241C14),
+                    ),
+                    shape = RoundedCornerShape(20.dp),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                ) {
+                    Text("播放", style = MaterialTheme.typography.labelLarge)
+                }
+                androidx.compose.material3.TextButton(onClick = onHistory) {
+                    Text("历史日推", color = Color.White.copy(alpha = 0.8f))
+                }
             }
         }
     }

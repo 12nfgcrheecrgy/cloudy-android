@@ -80,6 +80,25 @@ suspend fun NeteaseClient.saveStyleTags(category: Long, tags: List<Long>) {
     root.requireOk("/api/homepage/daily/song/tag/save")
 }
 
+/** Public playlists of a category, best played first, for 风格漫游. */
+suspend fun NeteaseClient.categoryPlaylists(category: String, limit: Int = 30): List<Playlist> {
+    val root = get(
+        "/api/playlist/list",
+        mapOf("cat" to category, "order" to "hot", "limit" to limit.toString(), "offset" to "0", "total" to "true"),
+    )
+    return root.jsonObject["playlists"]?.jsonArray?.map {
+        json.decodeFromJsonElement(Playlist.serializer(), it)
+    } ?: emptyList()
+}
+
+/** The podcasts NetEase recommends. */
+suspend fun NeteaseClient.recommendedPodcasts(): List<Podcast> {
+    val root = get("/api/djradio/recommend/v1")
+    return root.jsonObject["djRadios"]?.jsonArray?.map {
+        json.decodeFromJsonElement(Podcast.serializer(), it)
+    } ?: emptyList()
+}
+
 // ---- daily history ----
 
 data class HistoryDays(val dates: List<String> = emptyList(), val note: String = "")
@@ -362,6 +381,172 @@ suspend fun NeteaseClient.songTags(id: Long): Pair<List<String>, List<String>> {
         }
     }
     return genres to moods
+}
+
+/** Where NetEase marks the chorus of song id, in milliseconds. */
+suspend fun NeteaseClient.chorusOf(id: Long): Pair<Long, Long>? {
+    val root = postForm("/api/song/chorus", mapOf("ids" to "[$id]"))
+    val chorus = root.jsonObject["chorus"]?.jsonArray ?: return null
+    for (e in chorus) {
+        val o = e.jsonObject
+        if ((o["id"]?.jsonPrimitive?.longOrNull ?: 0) != id) continue
+        val start = o["startTime"]?.jsonPrimitive?.longOrNull ?: 0
+        val end = o["endTime"]?.jsonPrimitive?.longOrNull ?: 0
+        if (end > start && start >= 0) return start to end
+    }
+    return null
+}
+
+/** 歌曲百科: facts, credits and related songs of one track. */
+data class WikiSnapshot(
+    val intro: String = "",
+    val facts: List<Pair<String, List<String>>> = emptyList(),
+    val credits: List<Pair<String, List<String>>> = emptyList(),
+    val awards: List<Pair<String, String>> = emptyList(),
+    val artists: List<Triple<Long, String, String>> = emptyList(),
+    val versions: List<Pair<Long, String>> = emptyList(),
+    val similar: List<Pair<Long, String>> = emptyList(),
+    val playlists: List<Pair<Long, String>> = emptyList(),
+)
+
+suspend fun NeteaseClient.songWiki(id: Long): WikiSnapshot {
+    var intro = ""
+    val facts = mutableListOf<Pair<String, List<String>>>()
+    val credits = mutableListOf<Pair<String, List<String>>>()
+    val awards = mutableListOf<Pair<String, String>>()
+    val artists = mutableListOf<Triple<Long, String, String>>()
+    val versions = mutableListOf<Pair<Long, String>>()
+    val similar = mutableListOf<Pair<Long, String>>()
+    val playlists = mutableListOf<Pair<Long, String>>()
+
+    runCatching {
+        val ext = buildJsonObject {
+            put("states", buildJsonObject {
+                put("playingResource", buildJsonObject {
+                    put("current", id)
+                    put("scene", "songWiki")
+                })
+            })
+        }
+        val info = eapiPost("/api/link/page/parent/relation/construct/info", buildJsonObject {
+            put("extJson", ext.toString())
+            put("positionCode", "songWikiMainPosition")
+        })
+        val blocks = info.jsonObject["data"]?.jsonObject?.get("blocks")?.jsonArray ?: JsonArray(emptyList())
+        for (b in blocks) {
+            val bo = b.jsonObject
+            val code = bo["bizCode"]?.jsonPrimitive?.contentOrNull
+            val rn = bo["rnData"] as? JsonObject
+            when (code) {
+                "songDetailNewSongWiki" -> {
+                    val detail = rn ?: continue
+                    val detailBlocks = detail["blocks"]?.jsonArray ?: JsonArray(emptyList())
+                    for (db in detailBlocks) {
+                        val dbo = db.jsonObject
+                        val blockCode = dbo["blockCode"]?.jsonPrimitive?.contentOrNull
+                        val blockInfo = dbo["blockInfo"]?.jsonObject ?: continue
+                        val elements = blockInfo["wikiSubElementVos"]?.jsonArray ?: JsonArray(emptyList())
+                        when (blockCode) {
+                            "wikiSubBlockSongInfoVo" -> {
+                                intro = blockInfo["desc"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                                for (e in elements) {
+                                    val eo = e.jsonObject
+                                    val role = eo["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                                    val people = eo["wikiSubMetaVos"]?.jsonArray?.mapNotNull {
+                                        it.jsonObject["text"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { t -> t.isNotEmpty() }
+                                    }.orEmpty()
+                                    if (role.isNotEmpty() && people.isNotEmpty()) credits += role to people
+                                }
+                            }
+                            "wikiSubBlockBaseInfoVo" -> {
+                                for (e in elements) {
+                                    val eo = e.jsonObject
+                                    val label = eo["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                                    val values = eo["wikiSubMetaVos"]?.jsonArray?.mapNotNull {
+                                        it.jsonObject["text"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { t -> t.isNotEmpty() }
+                                    }.orEmpty().ifEmpty {
+                                        listOfNotNull(eo["content"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() })
+                                    }
+                                    if (label.isNotEmpty() && values.isNotEmpty()) facts += label to values
+                                }
+                            }
+                            "wikiSubBlockAwardRecordVo" -> {
+                                for (e in elements) {
+                                    val eo = e.jsonObject
+                                    val title = eo["title"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                                    if (title.isNotEmpty()) awards += title to (eo["subTitle"]?.jsonPrimitive?.contentOrNull.orEmpty())
+                                }
+                            }
+                        }
+                    }
+                }
+                "songWikiArtistInfo" -> {
+                    val arr = rn?.get("artists")?.jsonArray ?: JsonArray(emptyList())
+                    for (a in arr) {
+                        val ao = a.jsonObject
+                        val artistId = ao["artistId"]?.jsonPrimitive?.longOrNull ?: 0
+                        val name = ao["artistName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        if (artistId > 0 && name.isNotEmpty()) {
+                            artists += Triple(artistId, name, ao["artistCoverUrl"]?.jsonPrimitive?.contentOrNull.orEmpty())
+                        }
+                    }
+                }
+                "songWikiMoreVersions" -> {
+                    rn?.get("moreVersionSongs")?.jsonArray?.forEach { s ->
+                        val so = s.jsonObject
+                        val sid = so["id"]?.jsonPrimitive?.longOrNull ?: 0
+                        val name = so["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        if (sid > 0 && name.isNotEmpty()) versions += sid to name
+                    }
+                }
+                "songWikiSimPlaylist" -> {
+                    rn?.get("simPlaylist")?.jsonArray?.forEach { p ->
+                        val po = p.jsonObject
+                        val pid = po["playlistId"]?.jsonPrimitive?.longOrNull ?: 0
+                        val name = po["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        if (pid > 0 && name.isNotEmpty()) playlists += pid to name
+                    }
+                }
+                "songWikiSimSongs" -> {
+                    rn?.get("simSongs")?.jsonArray?.forEach { s ->
+                        val so = s.jsonObject
+                        val sid = so["id"]?.jsonPrimitive?.longOrNull ?: 0
+                        val name = so["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        if (sid > 0 && name.isNotEmpty()) similar += sid to name
+                    }
+                }
+            }
+        }
+    }
+    runCatching {
+        val basic = eapiPost("/api/song/play/about/block/page", buildJsonObject { put("songId", id.toString()) })
+        val blocks = basic.jsonObject["data"]?.jsonObject?.get("blocks")?.jsonArray ?: JsonArray(emptyList())
+        for (b in blocks) {
+            val bo = b.jsonObject
+            if (bo["code"]?.jsonPrimitive?.contentOrNull != "SONG_PLAY_ABOUT_SONG_BASIC") continue
+            for (c in bo["creatives"]?.jsonArray ?: JsonArray(emptyList())) {
+                val co = c.jsonObject
+                val kind = co["creativeType"]?.jsonPrimitive?.contentOrNull
+                if (kind == "songComment") {
+                    val r = co["resources"]?.jsonArray?.firstOrNull()?.jsonObject
+                    val text = r?.get("uiElement")?.jsonObject?.get("descriptions")?.jsonArray?.joinToString("\n") {
+                        it.jsonObject["description"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    }.orEmpty()
+                    if (text.isNotBlank()) facts += "乐评" to listOf(text)
+                }
+            }
+        }
+    }
+    return WikiSnapshot(
+        intro = intro,
+        facts = facts,
+        credits = credits,
+        awards = awards,
+        artists = artists,
+        versions = versions,
+        similar = similar,
+        playlists = playlists,
+    )
 }
 
 // ---- private messages (text and shared resources) ----

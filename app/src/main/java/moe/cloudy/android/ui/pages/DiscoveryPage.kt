@@ -36,11 +36,21 @@ import moe.cloudy.android.ui.components.sizedCover
 import moe.cloudy.android.data.netease.Chart
 import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.netease.Playlist
+import moe.cloudy.android.ui.kit.ActionControl
 
 /** 发现：推荐歌单与排行榜。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DiscoveryPage(netease: NeteaseClient, onOpenPlaylist: (Long) -> Unit, onOpenPodcasts: () -> Unit) {
+fun DiscoveryPage(
+    netease: NeteaseClient,
+    onOpenPlaylist: (Long) -> Unit,
+    onOpenPodcasts: () -> Unit,
+    onOpenStyle: () -> Unit = {},
+    onOpenRadar: () -> Unit = {},
+    onOpenRadio: () -> Unit = {},
+    onOpenHistory: () -> Unit = {},
+    onOpenListen: () -> Unit = {},
+) {
     var featured by remember { mutableStateOf<List<Playlist>>(emptyList()) }
     var charts by remember { mutableStateOf<List<Chart>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -80,6 +90,15 @@ fun DiscoveryPage(netease: NeteaseClient, onOpenPlaylist: (Long) -> Unit, onOpen
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                }
+                item {
+                    LazyRow(contentPadding = PaddingValues(horizontal = 12.dp)) {
+                        item { ActionControl("风格漫游") { onOpenStyle() } }
+                        item { ActionControl("私人雷达") { onOpenRadar() } }
+                        item { ActionControl("私人 FM") { onOpenRadio() } }
+                        item { ActionControl("历史日推") { onOpenHistory() } }
+                        item { ActionControl("听歌记录") { onOpenListen() } }
                     }
                 }
                 item { SectionTitle("推荐歌单") }

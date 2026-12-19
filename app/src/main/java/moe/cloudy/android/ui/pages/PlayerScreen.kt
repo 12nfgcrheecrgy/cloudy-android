@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -85,7 +86,11 @@ import moe.cloudy.android.ui.components.sizedCover
 /** 正在播放：封面、进度、控制与歌词。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
+fun PlayerScreen(
+    app: moe.cloudy.android.CloudyApp,
+    onBack: () -> Unit,
+    onOpenAnalysis: () -> Unit = {},
+) {
     val player = app.player
     val state by player.state.collectAsStateWithLifecycle()
     val track = state.track
@@ -109,6 +114,9 @@ fun PlayerScreen(app: moe.cloudy.android.CloudyApp, onBack: () -> Unit) {
                 },
                 actions = {
                     if (track != null) {
+                        IconButton(onClick = onOpenAnalysis) {
+                            Icon(Icons.Filled.GraphicEq, contentDescription = "分析")
+                        }
                         if (track.localPath.isEmpty()) {
                             val isLiked = track.id in liked
                             IconButton(onClick = {

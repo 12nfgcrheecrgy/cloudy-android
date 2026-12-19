@@ -1,18 +1,23 @@
 package moe.cloudy.android.player
 
 import android.content.Intent
+import android.content.Context
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import android.view.KeyEvent
 import moe.cloudy.android.CloudyApp
-import moe.cloudy.android.audio.AudioEffects
+import moe.cloudy.android.audio.AudioEngine
 
 /**
  * Plays in the background: a Media3 session with the system's media controls,
@@ -69,14 +74,26 @@ class PlaybackService : MediaSessionService() {
         // A session of our own, so the equalizer shapes only what we play.
         val am = getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
         val audioSessionId = am.generateAudioSessionId()
-        val player = ExoPlayer.Builder(this)
+        // Our own audio sink names the effect chain; its processor shapes
+        // every track, so no system equalizer is attached to the session.
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(false)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .setAudioProcessors(arrayOf<AudioProcessor>(AudioEngine.processor, AudioEngine.tap))
+                .build()
+        }
+        val player = ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
             .setHandleAudioBecomingNoisy(true)
             .setMediaSourceFactory(DefaultMediaSourceFactory(cacheFactory))
             .build()
         player.audioSessionId = audioSessionId
         session = MediaSession.Builder(this, player).setCallback(mediaButtonCallback).build()
-        AudioEffects.attach(audioSessionId)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -89,7 +106,6 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        AudioEffects.release()
         session?.player?.release()
         session?.release()
         session = null
