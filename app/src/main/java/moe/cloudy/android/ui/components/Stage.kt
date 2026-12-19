@@ -155,8 +155,12 @@ private fun StageLine(
     val lit = MaterialTheme.colorScheme.primary
     val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = if (isSung) 0.55f else 0.35f)
     val progress = if (isCurrent) lineProgress(line, positionMs) else if (isSung) 1f else 0f
-    val serif = if (style == "chisu" || style == "scene") FontFamily.Serif else FontFamily.Default
-    val baseStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = serif)
+    val family = if (style == "chisu" || style == "scene") {
+        FontFamily.Serif
+    } else {
+        fontFor(line.text, settings)
+    }
+    val baseStyle = MaterialTheme.typography.bodyLarge.copy(fontFamily = family)
     val sizeScale by animateFloatAsState(
         targetValue = when {
             !isCurrent -> 1f
@@ -321,4 +325,22 @@ private fun lineProgress(line: Line, positionMs: Long): Float {
     }
     if (line.endMs <= line.atMs) return if (positionMs >= line.atMs) 1f else 0f
     return ((positionMs - line.atMs).toFloat() / (line.endMs - line.atMs)).coerceIn(0f, 1f)
+}
+
+/** A lyric line's font: Japanese, Chinese and Latin lines may each have their own choice. */
+private fun fontFor(text: String, settings: Settings): FontFamily {
+    val kana = text.any { c -> c in '\u3040'..'\u30ff' }
+    val han = text.any { c -> c in '\u4e00'..'\u9fff' }
+    val latin = text.any { c -> c in 'A'..'Z' || c in 'a'..'z' }
+    val chosen = when {
+        kana -> settings.fontJa
+        han -> settings.fontZh
+        latin -> settings.fontEn
+        else -> settings.fontZh
+    }
+    return when (chosen) {
+        "serif" -> FontFamily.Serif
+        "monospace" -> FontFamily.Monospace
+        else -> FontFamily.Default
+    }
 }

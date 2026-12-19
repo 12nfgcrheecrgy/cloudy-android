@@ -551,8 +551,14 @@ private fun AppearanceSettings(
             },
         )
     }
-    SettingRow("字体", "系统 / 衬线 / 等宽；Android 版暂时统一使用一个字体族，尚未按语言分别设置") {
+    SettingRow("中文字体", "播放页歌词里的中文；界面文字统一使用这一字体") {
         FontChoice(current.fontZh, settings, scope, settings::setFontZh)
+    }
+    SettingRow("英文字体", "播放页歌词里的英文；系统 / 衬线 / 等宽") {
+        FontChoice(current.fontEn, settings, scope, settings::setFontEn)
+    }
+    SettingRow("日文字体", "播放页歌词里的日文假名；系统 / 衬线 / 等宽") {
+        FontChoice(current.fontJa, settings, scope, settings::setFontJa)
     }
     SettingSection("动效")
     SettingRow("动效强度", "减少或关闭面板、封面和歌词动画；系统省电模式也会减少动画") {
