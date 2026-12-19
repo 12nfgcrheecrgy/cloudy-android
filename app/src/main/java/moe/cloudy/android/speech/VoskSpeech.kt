@@ -10,12 +10,18 @@ import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
 import java.io.File
 import java.util.concurrent.TimeUnit
 import java.util.zip.ZipInputStream
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 @Serializable
 data class CaptionLine(
@@ -62,6 +68,7 @@ object VoskSpeech {
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(120, TimeUnit.SECONDS)
         .build()
+    private val json = Json { ignoreUnknownKeys = true }
 
     private fun modelDir(context: Context): File = File(File(context.filesDir, "vosk"), MODEL_DIR)
 
@@ -200,24 +207,24 @@ object VoskSpeech {
         }
     }
 
-    private fun parseResult(
+    internal fun parseResult(
         raw: String,
         lines: MutableList<CaptionLine>,
         consumed: Long,
         lastEnd: Long,
     ): Long? {
-        val root = runCatching { JSONObject(raw) }.getOrNull() ?: return null
-        val words = root.optJSONArray("result")
-        if (words != null && words.length() > 0) {
+        val root = runCatching { json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
+        val words = runCatching { (root["result"] as? JsonArray) }.getOrNull()
+        if (words != null && words.isNotEmpty()) {
             val parts = mutableListOf<String>()
             var start = Long.MAX_VALUE
             var end = 0L
-            for (i in 0 until words.length()) {
-                val w = words.optJSONObject(i) ?: continue
-                val text = w.optString("word", "")
+            for (element in words) {
+                val w = element as? JsonObject ?: continue
+                val text = (w["word"] as? JsonPrimitive)?.content.orEmpty()
                 if (text.isNotBlank()) parts += text
-                val s = (w.optDouble("start", -1.0) * 1000).toLong()
-                val e = (w.optDouble("end", -1.0) * 1000).toLong()
+                val s = (((w["start"] as? JsonPrimitive)?.doubleOrNull ?: -1.0) * 1000).toLong()
+                val e = (((w["end"] as? JsonPrimitive)?.doubleOrNull ?: -1.0) * 1000).toLong()
                 if (s >= 0) start = minOf(start, s)
                 if (e >= 0) end = maxOf(end, e)
             }
@@ -228,7 +235,7 @@ object VoskSpeech {
                 return end.coerceAtLeast(start)
             }
         }
-        val text = root.optString("text", "").trim()
+        val text = (root["text"] as? JsonPrimitive)?.content.orEmpty().trim()
         if (text.isNotEmpty()) {
             val end = lastEnd + (consumed / 2 * 1000 / 16000).coerceAtLeast(500)
             lines += CaptionLine(startMs = lastEnd, endMs = end, text = text)
