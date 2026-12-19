@@ -109,6 +109,19 @@ private val MaterialChoices = listOf(
     "glass" to "模糊玻璃",
 )
 
+private val BackdropChoices = listOf(
+    "" to "封面取色",
+    "smoke" to "烟雾",
+    "silk" to "丝绸",
+    "latent" to "隐现",
+    "bokeh" to "光斑",
+    "aurora" to "极光",
+    "stars" to "星空",
+    "deep" to "深海",
+    "ripple" to "波纹",
+    "moon" to "月夜",
+)
+
 private val AppIconChoices = listOf(
     "cloud-c" to "云 C",
     "gradient" to "渐变",
@@ -204,7 +217,7 @@ fun SettingsPage(app: CloudyApp, onBack: () -> Unit) {
         }
         SettingsPage.ABOUT -> KitPage("关于", onBack = goHome) { padding ->
             SettingsColumn(Modifier.padding(padding)) {
-                AboutSettings(current, settings, scope, context)
+                AboutSettings(app, current, settings, scope, context)
             }
         }
     }
@@ -479,6 +492,25 @@ private fun AppearanceSettings(
             onChoose = { i -> scope.launch { settings.setMaterial(MaterialChoices[i].first) } },
         )
     }
+    SettingSection("播放页背景")
+    SettingRow("背景") {
+        ChoiceControl(
+            value = BackdropChoices.firstOrNull { it.first == current.backdrop }?.second ?: "封面取色",
+            options = BackdropChoices.map { it.second },
+            onChoose = { i -> scope.launch { settings.setBackdrop(BackdropChoices[i].first) } },
+        )
+    }
+    if (current.backdrop == "latent") {
+        SliderSetting("像素大小", current.latentPixel.toFloat(), 2f..16f, { "${it.toInt()}" }) {
+            scope.launch { settings.setLatentPixel(it.toInt()) }
+        }
+        SliderSetting("流速", current.latentSpeed, 0f..1f, { "${(it * 100).toInt()}%" }) {
+            scope.launch { settings.setLatentSpeed(it) }
+        }
+        SliderSetting("扭曲", current.latentWarp, 0f..1f, { "${(it * 100).toInt()}%" }) {
+            scope.launch { settings.setLatentWarp(it) }
+        }
+    }
     SettingSection("背景图片")
     SettingRow("主页背景图", "自己的图片放在首页后面") {
         Row {
@@ -700,6 +732,7 @@ private fun DownloadSettings(
 
 @Composable
 private fun AboutSettings(
+    app: CloudyApp,
     current: Settings,
     settings: moe.cloudy.android.data.store.SettingsRepository,
     scope: kotlinx.coroutines.CoroutineScope,
@@ -710,13 +743,44 @@ private fun AboutSettings(
             context.packageManager.getPackageInfo(context.packageName, 0).versionName
         }.getOrNull() ?: "?"
     }
+    var checking by remember { mutableStateOf(false) }
+    var update by remember { mutableStateOf<moe.cloudy.android.updates.UpdateInfo?>(null) }
+    var showUpdate by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf(0f) }
+    var apk by remember { mutableStateOf<java.io.File?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var repoDialog by remember { mutableStateOf(false) }
+    var repoText by remember { mutableStateOf(current.updateRepo) }
+    var showLog by remember { mutableStateOf(false) }
+    var logText by remember { mutableStateOf("") }
     SettingSection("Cloudy")
     SettingRow("版本", "当前安装的应用版本") { Text(version, style = MaterialTheme.typography.bodyMedium) }
     SettingRow("检查更新", "稳定版更新慢；预览版最早拿到新功能") {
-        ActionControl("检查更新") {
-            Toast.makeText(context, "更新检查功能正在准备中；稍后可在设置中检查更新", Toast.LENGTH_SHORT).show()
+        ActionControl(if (checking) "检查中…" else "检查更新", enabled = !checking) {
+            checking = true
+            error = null
+            scope.launch {
+                runCatching { app.updates.check(current.updateRepo, current.updateChannel) }
+                    .onSuccess { info ->
+                        if (info == null) {
+                            Toast.makeText(context, "已是最新版本（$version）", Toast.LENGTH_SHORT).show()
+                        } else {
+                            update = info
+                            apk = null
+                            progress = 0f
+                            showUpdate = true
+                        }
+                    }
+                    .onFailure {
+                        error = it.message ?: "更新检查失败"
+                        Toast.makeText(context, error, Toast.LENGTH_LONG).show()
+                    }
+                checking = false
+            }
         }
     }
+    error?.let { WarnLine(it) }
     SettingRow("更新渠道") {
         ChoiceControl(
             value = if (current.updateChannel == "preview") "预览版" else "稳定版",
@@ -727,6 +791,12 @@ private fun AboutSettings(
     SettingRow("提醒新版本") { SwitchControl(current.updateChecks) { scope.launch { settings.setUpdateChecks(it) } } }
     SettingRow("下载后自动安装", "检查到更新时先询问，安装前再确认") {
         SwitchControl(current.autoInstall) { scope.launch { settings.setAutoInstall(it) } }
+    }
+    SettingRow("更新源", "GitHub 上 Android 发布仓库的 owner/repo；为空时显示未配置") {
+        ActionControl(current.updateRepo.ifEmpty { "未配置" }) {
+            repoText = current.updateRepo
+            repoDialog = true
+        }
     }
     SettingSection("交流与反馈")
     SettingRow("QQ 交流群", "聊使用、问题和新功能的群：573579446") {
@@ -743,11 +813,125 @@ private fun AboutSettings(
                 .onFailure { Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show() }
         }
     }
+    SettingRow("诊断日志", "crash.log 记录闪退时的错误；反馈问题时可以一起复制给作者") {
+        ActionControl("查看") {
+            logText = moe.cloudy.android.diagnostics.CrashLog.read(context).ifEmpty { "没有崩溃日志。" }
+            showLog = true
+        }
+    }
     SettingRow("感谢", "感谢支持 Cloudy 的朋友们") {
         ActionControl("查看") {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/nya-owo/cloudy#致谢"))
             runCatching { context.startActivity(intent) }
                 .onFailure { Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show() }
+        }
+    }
+
+    if (repoDialog) {
+        AlertDialog(
+            onDismissRequest = { repoDialog = false },
+            title = { Text("更新源") },
+            text = {
+                OutlinedTextField(
+                    value = repoText,
+                    onValueChange = { repoText = it },
+                    label = { Text("owner/repo") },
+                    placeholder = { Text("例如 your-name/cloudy-android") },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    scope.launch { settings.setUpdateRepo(repoText.trim()) }
+                    repoDialog = false
+                }) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { repoDialog = false }) { Text("取消") } },
+        )
+    }
+    if (showLog) {
+        AlertDialog(
+            onDismissRequest = { showLog = false },
+            title = { Text("诊断日志") },
+            text = {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    Text(logText, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                    cm.setPrimaryClip(ClipData.newPlainText("Cloudy 诊断日志", logText))
+                    Toast.makeText(context, "已复制诊断日志", Toast.LENGTH_SHORT).show()
+                    showLog = false
+                }) { Text("复制") }
+            },
+            dismissButton = { TextButton(onClick = { showLog = false }) { Text("关闭") } },
+        )
+    }
+    update?.let { info ->
+        if (showUpdate) {
+            AlertDialog(
+                onDismissRequest = { if (!downloading) showUpdate = false },
+                title = { Text("发现新版本 ${info.tag}") },
+                text = {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                        if (info.prerelease) {
+                            Text("预览版", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                        }
+                        Text(info.notes.ifEmpty { "这个版本没有写更新说明。" }, style = MaterialTheme.typography.bodySmall)
+                        if (downloading) {
+                            Text("正在下载 ${(progress * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                        }
+                        if (apk != null) {
+                            Text("已下载，可以安装。", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = !downloading,
+                        onClick = {
+                            val file = apk
+                            if (file != null) {
+                                if (!app.updates.canInstall()) {
+                                    context.startActivity(app.updates.installPermissionIntent())
+                                    Toast.makeText(context, "请允许安装未知应用，然后再点安装", Toast.LENGTH_LONG).show()
+                                } else {
+                                    runCatching { app.updates.install(file) }
+                                        .onFailure { Toast.makeText(context, "无法打开安装程序", Toast.LENGTH_SHORT).show() }
+                                    showUpdate = false
+                                }
+                            } else {
+                                downloading = true
+                                progress = 0f
+                                scope.launch {
+                                    runCatching {
+                                        app.updates.download(info) { p -> progress = p }
+                                    }.onSuccess {
+                                        apk = it
+                                        if (current.autoInstall) {
+                                            if (app.updates.canInstall()) {
+                                                runCatching { app.updates.install(it) }
+                                                showUpdate = false
+                                            } else {
+                                                context.startActivity(app.updates.installPermissionIntent())
+                                            }
+                                        }
+                                    }.onFailure {
+                                        error = it.message ?: "下载失败"
+                                        Toast.makeText(context, error, Toast.LENGTH_LONG).show()
+                                    }
+                                    downloading = false
+                                }
+                            }
+                        },
+                    ) { Text(if (apk != null) "安装" else "下载并安装") }
+                },
+                dismissButton = {
+                    TextButton(enabled = !downloading, onClick = { showUpdate = false }) { Text("稍后") }
+                },
+            )
         }
     }
 }

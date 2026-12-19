@@ -49,6 +49,9 @@ fun MinePage(
     onOpenLocal: () -> Unit,
     onOpenDownloads: () -> Unit,
     onOpenRecognition: () -> Unit,
+    onOpenMessages: () -> Unit = {},
+    onOpenListen: () -> Unit = {},
+    onOpenTogether: () -> Unit = {},
 ) {
     val profile by account.profile.collectAsStateWithLifecycle()
     val playlists by account.playlists.collectAsStateWithLifecycle()
@@ -97,6 +100,9 @@ fun MinePage(
                 item { MenuRow("本地音乐", onOpenLocal) }
                 item { MenuRow("下载", onOpenDownloads) }
                 item { MenuRow("听歌识曲", onOpenRecognition) }
+                item { MenuRow("私信", onOpenMessages) }
+                item { MenuRow("听歌记录", onOpenListen) }
+                item { MenuRow("一起听", onOpenTogether) }
             }
             return@Scaffold
         }
@@ -127,6 +133,9 @@ fun MinePage(
             item { MenuRow("本地音乐", onOpenLocal) }
             item { MenuRow("下载", onOpenDownloads) }
             item { MenuRow("听歌识曲", onOpenRecognition) }
+            item { MenuRow("私信", onOpenMessages) }
+            item { MenuRow("听歌记录", onOpenListen) }
+            item { MenuRow("一起听", onOpenTogether) }
             item {
                 Text(
                     "我的歌单",

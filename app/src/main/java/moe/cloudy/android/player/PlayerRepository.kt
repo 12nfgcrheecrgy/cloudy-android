@@ -90,6 +90,18 @@ class PlayerRepository(
     private var listenAccountId = 0L
     private var listenBasePos = 0L
     private var lastReportAt = 0L
+    @Volatile
+    private var togetherActive = false
+
+    /** 一起听 rooms do not crossfade; the room sets this while one is open. */
+    fun setTogetherActive(active: Boolean) {
+        togetherActive = active
+        if (active) {
+            fadeJob?.cancel()
+            masterFade = 1f
+            updateVolume()
+        }
+    }
 
     private val disconnectListener = object : MediaController.Listener {
         override fun onDisconnected(controller: MediaController) {
@@ -278,6 +290,7 @@ class PlayerRepository(
         fadeJob?.cancel()
         val settings = userSettings
         val ms = when {
+            togetherActive -> 0
             settings.transition == "off" -> 0
             settings.transition == "smart" -> 700
             else -> min(2000, settings.crossfadeSec * 1000)
@@ -512,7 +525,7 @@ class PlayerRepository(
                     // 淡入淡出: as a song nears its end its sound recedes over
                     // the configured seconds; the next one comes in on fadeIn.
                     val settings = userSettings
-                    if (c.isPlaying && settings.transition != "off" && dur > 0) {
+                    if (c.isPlaying && !togetherActive && settings.transition != "off" && dur > 0) {
                         val fadeMs = when (settings.transition) {
                             "smart" -> min(3000, settings.crossfadeSec * 1000)
                             else -> settings.crossfadeSec * 1000

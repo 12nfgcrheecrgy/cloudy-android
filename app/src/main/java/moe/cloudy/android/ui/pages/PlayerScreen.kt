@@ -23,6 +23,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -49,6 +50,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.height
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.Scaffold
@@ -76,9 +79,12 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import coil.compose.AsyncImage
 import moe.cloudy.android.data.netease.songThread
+import moe.cloudy.android.data.store.Settings
 import moe.cloudy.android.player.PlayerRepository
 import moe.cloudy.android.ui.components.CommentsSheet
 import moe.cloudy.android.ui.components.CoverBackdrop
+import moe.cloudy.android.ui.components.NowPlayingBackdrop
+import moe.cloudy.android.ui.components.StageLyrics
 import moe.cloudy.android.ui.components.rememberCoverColors
 import moe.cloudy.android.ui.components.formatDuration
 import moe.cloudy.android.ui.components.sizedCover
@@ -90,10 +96,12 @@ fun PlayerScreen(
     app: moe.cloudy.android.CloudyApp,
     onBack: () -> Unit,
     onOpenAnalysis: () -> Unit = {},
+    onOpenTogether: () -> Unit = {},
 ) {
     val player = app.player
     val state by player.state.collectAsStateWithLifecycle()
     val track = state.track
+    val settings by app.settings.settings.collectAsStateWithLifecycle(initialValue = Settings())
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     var showQueue by remember { mutableStateOf(false) }
@@ -116,6 +124,9 @@ fun PlayerScreen(
                     if (track != null) {
                         IconButton(onClick = onOpenAnalysis) {
                             Icon(Icons.Filled.GraphicEq, contentDescription = "分析")
+                        }
+                        IconButton(onClick = onOpenTogether) {
+                            Icon(Icons.Filled.People, contentDescription = "一起听")
                         }
                         if (track.localPath.isEmpty()) {
                             val isLiked = track.id in liked
@@ -174,7 +185,15 @@ fun PlayerScreen(
             return@Scaffold
         }
         val coverColors = rememberCoverColors(track.album.picUrl)
-        CoverBackdrop(colors = coverColors, modifier = Modifier.fillMaxSize().padding(padding)) {
+        NowPlayingBackdrop(
+            colors = coverColors,
+            style = settings.backdrop,
+            powerSave = settings.powerSave,
+            latentPixel = settings.latentPixel,
+            latentSpeed = settings.latentSpeed,
+            latentWarp = settings.latentWarp,
+            modifier = Modifier.fillMaxSize().padding(padding),
+        ) {
         Column(modifier = Modifier.fillMaxSize()) {
             AsyncImage(
                 model = coverUrl(track.album.picUrl),
@@ -220,6 +239,20 @@ fun PlayerScreen(
                 },
                 modifier = Modifier.padding(horizontal = 16.dp),
             )
+            if (settings.chorusMarks && state.durationMs > 0 && state.chorusEndMs > state.chorusStartMs && state.chorusStartMs >= 0) {
+                val accent = MaterialTheme.colorScheme.primary
+                val trackColor = MaterialTheme.colorScheme.surfaceVariant
+                Canvas(modifier = Modifier.fillMaxWidth().height(4.dp).padding(horizontal = 20.dp)) {
+                    drawRect(color = trackColor, size = size)
+                    val start = (state.chorusStartMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
+                    val end = (state.chorusEndMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
+                    drawRect(
+                        color = accent,
+                        topLeft = androidx.compose.ui.geometry.Offset(size.width * start, 0f),
+                        size = androidx.compose.ui.geometry.Size(size.width * (end - start).coerceAtLeast(0f), size.height),
+                    )
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -275,9 +308,17 @@ fun PlayerScreen(
                 androidx.compose.material3.TextButton(onClick = { showQueue = true }) {
                     Text("播放队列（${state.queue.size}）")
                 }
+                if (state.chorusStartMs >= 0) {
+                    androidx.compose.material3.TextButton(onClick = { player.seekToChorus() }) { Text("跳到副歌") }
+                }
             }
 
-            Lyrics(state = state, modifier = Modifier.weight(1f))
+            StageLyrics(
+                lines = state.lyrics,
+                positionMs = state.positionMs,
+                settings = settings,
+                modifier = Modifier.weight(1f),
+            )
         }
         }
     }

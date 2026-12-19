@@ -66,6 +66,9 @@ import moe.cloudy.android.ui.pages.RadioPage
 import moe.cloudy.android.ui.pages.HistoryPage
 import moe.cloudy.android.ui.pages.ListenPage
 import moe.cloudy.android.ui.pages.WikiPage
+import moe.cloudy.android.ui.pages.MessagesPage
+import moe.cloudy.android.ui.pages.ChatPage
+import moe.cloudy.android.ui.pages.TogetherPage
 import moe.cloudy.android.ui.pages.ArtistScreen
 import moe.cloudy.android.ui.pages.DiscoveryPage
 import moe.cloudy.android.ui.pages.HomePage
@@ -105,6 +108,9 @@ const val ROUTE_RADIO = "radio"
 const val ROUTE_HISTORY = "history"
 const val ROUTE_LISTEN = "listen"
 const val ROUTE_WIKI = "wiki/{id}"
+const val ROUTE_MESSAGES = "messages"
+const val ROUTE_CHAT = "chat/{userId}"
+const val ROUTE_TOGETHER = "together"
 
 fun playlistRoute(id: Long): String = "playlist/$id"
 fun albumRoute(id: Long): String = "album/$id"
@@ -204,6 +210,9 @@ fun CloudyNavHost(app: CloudyApp) {
                     onOpenLocal = { navController.navigate(ROUTE_LOCAL) },
                     onOpenDownloads = { navController.navigate(ROUTE_DOWNLOADS) },
                     onOpenRecognition = { navController.navigate(ROUTE_RECOGNIZE) },
+                    onOpenMessages = { navController.navigate(ROUTE_MESSAGES) },
+                    onOpenListen = { navController.navigate(ROUTE_LISTEN) },
+                    onOpenTogether = { navController.navigate(ROUTE_TOGETHER) },
                 )
             }
             composable(ROUTE_SETTINGS) {
@@ -321,6 +330,7 @@ fun CloudyNavHost(app: CloudyApp) {
                     app = app,
                     onBack = { navController.popBackStack() },
                     onOpenAnalysis = { navController.navigate(ROUTE_ANALYSIS) },
+                    onOpenTogether = { navController.navigate(ROUTE_TOGETHER) },
                 )
             }
             composable(ROUTE_ANALYSIS) {
@@ -336,6 +346,7 @@ fun CloudyNavHost(app: CloudyApp) {
                     userId = id,
                     onBack = { navController.popBackStack() },
                     onOpenPlaylist = { p -> navController.navigate(playlistRoute(p)) },
+                    onOpenChat = { u -> navController.navigate("chat/$u") },
                 )
             }
             composable(ROUTE_STYLE) {
@@ -385,6 +396,31 @@ fun CloudyNavHost(app: CloudyApp) {
                     onBack = { navController.popBackStack() },
                     onOpenPlaylist = { p -> navController.navigate(playlistRoute(p)) },
                     onOpenArtist = { a -> navController.navigate(artistRoute(a)) },
+                    onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
+                )
+            }
+            composable(ROUTE_MESSAGES) {
+                MessagesPage(
+                    app = app,
+                    onBack = { navController.popBackStack() },
+                    onOpenChat = { u, _ -> navController.navigate("chat/$u") },
+                )
+            }
+            composable(
+                ROUTE_CHAT,
+                arguments = listOf(androidx.navigation.navArgument("userId") { type = androidx.navigation.NavType.LongType }),
+            ) { entry ->
+                val id = entry.arguments?.getLong("userId") ?: return@composable
+                ChatPage(
+                    app = app,
+                    userId = id,
+                    onBack = { navController.popBackStack() },
+                )
+            }
+            composable(ROUTE_TOGETHER) {
+                TogetherPage(
+                    app = app,
+                    onBack = { navController.popBackStack() },
                     onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
                 )
             }

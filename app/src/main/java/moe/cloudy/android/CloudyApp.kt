@@ -23,7 +23,9 @@ import moe.cloudy.android.data.store.SettingsRepository
 import moe.cloudy.android.player.PlayerRepository
 import moe.cloudy.android.player.SleepTimer
 import moe.cloudy.android.recognition.Recognizer
+import moe.cloudy.android.data.together.TogetherRepository
 import moe.cloudy.android.diagnostics.CrashLog
+import moe.cloudy.android.updates.UpdateRepository
 
 /**
  * The app container: everything long-lived is created here and reached
@@ -56,11 +58,16 @@ class CloudyApp : Application() {
         private set
     lateinit var listenLog: ListenLogRepository
         private set
+    lateinit var together: TogetherRepository
+        private set
+    lateinit var updates: UpdateRepository
+        private set
 
     override fun onCreate() {
         super.onCreate()
         CrashLog.install(this)
         settings = SettingsRepository(this)
+        updates = UpdateRepository(this)
         netease = NeteaseClient(this)
         account = AccountRepository(netease)
         likes = LikeRepository(netease, account)
@@ -79,7 +86,9 @@ class CloudyApp : Application() {
         download = DownloadRepository(this, netease) { player.state.value.level }
         recognizer = Recognizer(this)
         sleepTimer = SleepTimer(scope) { player.pause() }
+        together = TogetherRepository(netease, player, { account.profile.value?.userId ?: 0L }, scope)
         if (netease.hasSession) account.refresh()
+        if (netease.hasSession) together.restore()
         scope.launch {
             settings.settings.map { it.level }.distinctUntilChanged().collect { player.setLevel(it) }
         }

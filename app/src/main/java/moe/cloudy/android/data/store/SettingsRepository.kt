@@ -74,6 +74,11 @@ data class Settings(
     val motion: String = "full",
     val powerSave: Boolean = false,
     val colorFollowCover: Boolean = false,
+    /** Now Playing background: "", smoke, silk, latent, bokeh, aurora, stars, deep, ripple or moon. */
+    val backdrop: String = "",
+    val latentPixel: Int = 4,
+    val latentSpeed: Float = 0.5f,
+    val latentWarp: Float = 0.4f,
 
     // ---- lyrics / now playing ----
     /** flow, cloud, confide, chisu, mind, scene. */
@@ -117,6 +122,8 @@ data class Settings(
     val autoInstall: Boolean = false,
     val updateChannel: String = "stable",
     val updateSource: String = "github",
+    /** owner/repo of the Android releases; empty until a release repository exists. */
+    val updateRepo: String = "",
     val qqGroupNoticeSeen: Boolean = false,
 )
 
@@ -203,6 +210,10 @@ class SettingsRepository(private val context: Context) {
         val MOTION = stringPreferencesKey("motion")
         val POWER_SAVE = booleanPreferencesKey("powerSave")
         val COLOR_FOLLOW_COVER = booleanPreferencesKey("colorFollowCover")
+        val BACKDROP = stringPreferencesKey("backdrop")
+        val LATENT_PIXEL = intPreferencesKey("latentPixel")
+        val LATENT_SPEED = floatPreferencesKey("latentSpeed")
+        val LATENT_WARP = floatPreferencesKey("latentWarp")
 
         val LYRIC_STYLE = stringPreferencesKey("lyricStyle")
         val STAGE_INTENSITY = stringPreferencesKey("stageIntensity")
@@ -238,6 +249,7 @@ class SettingsRepository(private val context: Context) {
         val AUTO_INSTALL = booleanPreferencesKey("autoInstall")
         val UPDATE_CHANNEL = stringPreferencesKey("updateChannel")
         val UPDATE_SOURCE = stringPreferencesKey("updateSource")
+        val UPDATE_REPO = stringPreferencesKey("updateRepo")
         val QQ_NOTICE_SEEN = booleanPreferencesKey("qqGroupNoticeSeen")
     }
 
@@ -279,6 +291,10 @@ class SettingsRepository(private val context: Context) {
             motion = prefs[Keys.MOTION] ?: "full",
             powerSave = prefs[Keys.POWER_SAVE] ?: false,
             colorFollowCover = prefs[Keys.COLOR_FOLLOW_COVER] ?: false,
+            backdrop = prefs[Keys.BACKDROP] ?: "",
+            latentPixel = prefs[Keys.LATENT_PIXEL] ?: 4,
+            latentSpeed = prefs[Keys.LATENT_SPEED] ?: 0.5f,
+            latentWarp = prefs[Keys.LATENT_WARP] ?: 0.4f,
             lyricStyle = prefs[Keys.LYRIC_STYLE] ?: "flow",
             stageIntensity = prefs[Keys.STAGE_INTENSITY] ?: "standard",
             showTranslation = prefs[Keys.SHOW_TRANSLATION] ?: true,
@@ -310,6 +326,7 @@ class SettingsRepository(private val context: Context) {
             autoInstall = prefs[Keys.AUTO_INSTALL] ?: false,
             updateChannel = prefs[Keys.UPDATE_CHANNEL] ?: "stable",
             updateSource = prefs[Keys.UPDATE_SOURCE] ?: "github",
+            updateRepo = prefs[Keys.UPDATE_REPO] ?: "",
             qqGroupNoticeSeen = prefs[Keys.QQ_NOTICE_SEEN] ?: false,
         )
     }
@@ -377,6 +394,10 @@ class SettingsRepository(private val context: Context) {
     suspend fun setMotion(value: String) = edit { it[Keys.MOTION] = value }
     suspend fun setPowerSave(value: Boolean) = edit { it[Keys.POWER_SAVE] = value }
     suspend fun setColorFollowCover(value: Boolean) = edit { it[Keys.COLOR_FOLLOW_COVER] = value }
+    suspend fun setBackdrop(value: String) = edit { it[Keys.BACKDROP] = value }
+    suspend fun setLatentPixel(value: Int) = edit { it[Keys.LATENT_PIXEL] = value }
+    suspend fun setLatentSpeed(value: Float) = edit { it[Keys.LATENT_SPEED] = value }
+    suspend fun setLatentWarp(value: Float) = edit { it[Keys.LATENT_WARP] = value }
     suspend fun setLyricStyle(value: String) = edit { it[Keys.LYRIC_STYLE] = value }
     suspend fun setStageIntensity(value: String) = edit { it[Keys.STAGE_INTENSITY] = value }
     suspend fun setShowTranslation(value: Boolean) = edit { it[Keys.SHOW_TRANSLATION] = value }
@@ -408,6 +429,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setAutoInstall(value: Boolean) = edit { it[Keys.AUTO_INSTALL] = value }
     suspend fun setUpdateChannel(value: String) = edit { it[Keys.UPDATE_CHANNEL] = value }
     suspend fun setUpdateSource(value: String) = edit { it[Keys.UPDATE_SOURCE] = value }
+    suspend fun setUpdateRepo(value: String) = edit { it[Keys.UPDATE_REPO] = value }
     suspend fun setQqGroupNoticeSeen(value: Boolean) = edit { it[Keys.QQ_NOTICE_SEEN] = value }
 
     private suspend fun edit(block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {

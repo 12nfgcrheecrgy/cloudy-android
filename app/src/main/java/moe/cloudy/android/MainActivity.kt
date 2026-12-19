@@ -11,17 +11,30 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import moe.cloudy.android.data.store.Settings
 import moe.cloudy.android.ui.CloudyNavHost
 import moe.cloudy.android.ui.theme.CloudyTheme
 
 class MainActivity : ComponentActivity() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         requestNotificationPermission()
         val app = application as CloudyApp
+        scope.launch {
+            app.settings.settings.map { it.miniWindowShown }.distinctUntilChanged().collect { shown ->
+                runCatching { moe.cloudy.android.player.MiniWindowService.sync(this@MainActivity, shown) }
+            }
+        }
         setContent {
             val settings by app.settings.settings.collectAsStateWithLifecycle(initialValue = Settings())
             CloudyTheme(settings = settings) {
@@ -33,6 +46,11 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         (application as CloudyApp).player.savePosition()
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
     }
 
     private fun requestNotificationPermission() {
