@@ -95,7 +95,7 @@ fun PlaylistDetailScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            moe.cloudy.android.ui.kit.CloudyTopBar(
                 title = { Text(playlist?.name ?: "歌单") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import android.os.Build
 import androidx.compose.foundation.lazy.LazyColumn
@@ -22,6 +23,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -51,6 +54,13 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import moe.cloudy.android.ui.components.sizedCover
+import moe.cloudy.android.ui.LocalOpenSidebar
+import moe.cloudy.android.ui.kit.CloudyIconButton
+import moe.cloudy.android.ui.kit.CloudyPillButton
+import moe.cloudy.android.ui.kit.CloudyTextAction
+import moe.cloudy.android.ui.theme.CloudyCorners
+import moe.cloudy.android.ui.theme.CloudyType
+import moe.cloudy.android.ui.theme.LocalCloudyPalette
 import moe.cloudy.android.data.netease.AccountRepository
 import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.netease.Playlist
@@ -92,6 +102,7 @@ fun HomePage(
     onOpenListen: () -> Unit = {},
 ) {
     val profile by account.profile.collectAsStateWithLifecycle()
+    val palette = LocalCloudyPalette.current
     var daily by remember { mutableStateOf<List<Track>>(emptyList()) }
     var featured by remember { mutableStateOf<List<Playlist>>(emptyList()) }
     var recent by remember { mutableStateOf<List<RecentPlay>>(emptyList()) }
@@ -143,17 +154,18 @@ fun HomePage(
         loading = false
     }
 
-    Scaffold(containerColor = Color.Transparent) { padding ->
-        if (loading && daily.isEmpty() && featured.isEmpty()) {
-            CircularProgressIndicator(modifier = Modifier.padding(padding).padding(24.dp))
-            return@Scaffold
+    if (loading && daily.isEmpty() && featured.isEmpty()) {
+        Box(Modifier.fillMaxSize().statusBarsPadding(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator()
         }
-        Box(modifier = Modifier.fillMaxSize()) {
-            HomeBackground(prefs.background, prefs.backgroundOpacity, prefs.backgroundBlur, prefs.powerSave)
-            LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(bottom = 16.dp),
-            ) {
+        return
+    }
+    Box(modifier = Modifier.fillMaxSize()) {
+        HomeBackground(prefs.background, prefs.backgroundOpacity, prefs.backgroundBlur, prefs.powerSave)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().statusBarsPadding(),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
                 if (error != null) {
                     item {
                         Text(
@@ -200,7 +212,7 @@ fun HomePage(
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
-                                        androidx.compose.material3.TextButton(onClick = onOpenStyle) { Text("全部") }
+                                        CloudyTextAction("全部", onOpenStyle)
                                     }
                                 }
                                 itemsIndexed(s.songs.take(3), key = { i, t -> "style_${t.id}_$i" }) { index, track ->
@@ -219,7 +231,7 @@ fun HomePage(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text("私人雷达", style = MaterialTheme.typography.titleMedium)
-                                    androidx.compose.material3.TextButton(onClick = onOpenRadar) { Text("全部") }
+                                    CloudyTextAction("全部", onOpenRadar)
                                 }
                             }
                             item {
@@ -260,7 +272,7 @@ fun HomePage(
                                             }
                                         }
                                     }) { Text("播放") }
-                                    androidx.compose.material3.TextButton(onClick = onOpenRadio) { Text("心动模式") }
+                                    CloudyTextAction("心动模式", onOpenRadio)
                                 }
                             }
                         }
@@ -278,7 +290,7 @@ fun HomePage(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         )
                                     }
-                                    androidx.compose.material3.TextButton(onClick = onOpenListen) { Text("查看") }
+                                    CloudyTextAction("查看", onOpenListen)
                                 }
                             }
                         }
@@ -309,7 +321,7 @@ fun HomePage(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Text("最近播放", style = MaterialTheme.typography.titleMedium)
-                                    androidx.compose.material3.TextButton(onClick = onOpenRecent) { Text("全部") }
+                                    CloudyTextAction("全部", onOpenRecent)
                                 }
                             }
                             itemsIndexed(recent, key = { i, r -> "recent_${r.track.id}_$i" }) { index, play ->
@@ -324,7 +336,6 @@ fun HomePage(
             }
         }
     }
-}
 
 /** The listener's own picture behind the home page, dimmed so the words read. */
 @Composable
@@ -351,6 +362,8 @@ private fun HomeBackground(path: String, opacity: Float = 0.35f, blur: Boolean =
 /** "下午好，Cloudy" over the day, as the desktop opens its home. */
 @Composable
 private fun Greeting(nickname: String?) {
+    val palette = LocalCloudyPalette.current
+    val openSidebar = LocalOpenSidebar.current
     val now = LocalDate.now()
     val hour = LocalTime.now().hour
     val hello = when {
@@ -361,16 +374,24 @@ private fun Greeting(nickname: String?) {
     val date = now.format(
         DateTimeFormatter.ofPattern("M月d日 EEEE", Locale.SIMPLIFIED_CHINESE),
     )
-    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)) {
-        Text(
-            date,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            "$hello，${nickname?.takeIf { it.isNotBlank() } ?: "听众"}",
-            style = MaterialTheme.typography.headlineMedium,
-        )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(
+            horizontal = if (openSidebar != null) 8.dp else 20.dp,
+            vertical = 8.dp,
+        ),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (openSidebar != null) {
+            CloudyIconButton(Icons.Filled.Menu, "打开侧栏", openSidebar, iconSize = 18.dp)
+        }
+        Column(Modifier.padding(start = if (openSidebar != null) 4.dp else 0.dp)) {
+            Text(date, style = CloudyType.group, color = palette.muted)
+            Text(
+                "$hello，${nickname?.takeIf { it.isNotBlank() } ?: "听众"}",
+                style = CloudyType.pageTitle,
+                color = palette.text,
+            )
+        }
     }
 }
 
@@ -382,7 +403,7 @@ private fun DailyCard(
     onPlay: (Int) -> Unit,
     onHistory: () -> Unit = {},
 ) {
-    val shape = RoundedCornerShape(26.dp)
+    val shape = CloudyCorners.dialog
     var expanded by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier
@@ -403,7 +424,7 @@ private fun DailyCard(
             )
             Text(
                 "每日推荐",
-                style = MaterialTheme.typography.displaySmall,
+                style = CloudyType.pageTitle,
                 color = Color.White,
             )
             Spacer(Modifier.height(6.dp))
@@ -473,20 +494,8 @@ private fun DailyCard(
             }
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Button(
-                    onClick = onPlayAll,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White,
-                        contentColor = Color(0xFF241C14),
-                    ),
-                    shape = RoundedCornerShape(20.dp),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
-                ) {
-                    Text("播放", style = MaterialTheme.typography.labelLarge)
-                }
-                androidx.compose.material3.TextButton(onClick = onHistory) {
-                    Text("历史日推", color = Color.White.copy(alpha = 0.8f))
-                }
+                CloudyPillButton("播放", onPlayAll, primary = true)
+                CloudyTextAction("历史日推", onHistory)
             }
         }
     }
@@ -494,9 +503,11 @@ private fun DailyCard(
 
 @Composable
 private fun SectionTitle(text: String) {
+    val palette = LocalCloudyPalette.current
     Text(
         text,
-        style = MaterialTheme.typography.titleMedium,
+        style = CloudyType.section,
+        color = palette.text,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
     )
 }
@@ -504,13 +515,14 @@ private fun SectionTitle(text: String) {
 /** A playlist tile: its cover, its name, and how many listen. */
 @Composable
 private fun FeaturedTile(playlist: Playlist, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val palette = LocalCloudyPalette.current
     Column(modifier = modifier.clickable(onClick = onClick)) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
                 .clip(RoundedCornerShape(14.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .background(palette.hover),
         ) {
             AsyncImage(
                 model = playlist.cover.takeIf { it.isNotEmpty() }?.let { sizedCover(it, 320) },
@@ -521,43 +533,45 @@ private fun FeaturedTile(playlist: Playlist, modifier: Modifier = Modifier, onCl
         }
         Text(
             playlist.name,
-            style = MaterialTheme.typography.bodySmall,
+            style = CloudyType.secondary,
+            color = palette.text,
             maxLines = 2,
             modifier = Modifier.padding(top = 6.dp),
         )
         Text(
             "${(playlist.playCount / 10000.0).let { if (it >= 1) "%.1f万".format(it) else playlist.playCount.toLong().toString() }} 次播放",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = CloudyType.small,
+            color = palette.muted,
         )
     }
 }
 
 @Composable
 private fun LoginHint(hasSession: Boolean, onRetry: () -> Unit) {
+    val palette = LocalCloudyPalette.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 8.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+            .background(palette.hover)
             .padding(20.dp),
     ) {
         Column {
             if (hasSession) {
-                Text("登录已保存，这次没能连上", style = MaterialTheme.typography.titleSmall)
+                Text("登录已保存，这次没能连上", style = CloudyType.rowStrong, color = palette.text)
                 Text(
                     "检查网络后重试",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = CloudyType.secondary,
+                    color = palette.muted,
                 )
-                androidx.compose.material3.TextButton(onClick = onRetry) { Text("重试") }
+                CloudyTextAction("重试", onRetry)
             } else {
-                Text("登录后这里会有你的每日推荐", style = MaterialTheme.typography.titleSmall)
+                Text("登录后这里会有你的每日推荐", style = CloudyType.rowStrong, color = palette.text)
                 Text(
                     "到「我的」页扫码登录",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = CloudyType.secondary,
+                    color = palette.muted,
                 )
             }
         }

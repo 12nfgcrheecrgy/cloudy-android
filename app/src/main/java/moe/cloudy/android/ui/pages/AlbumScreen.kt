@@ -75,7 +75,7 @@ fun AlbumScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            moe.cloudy.android.ui.kit.CloudyTopBar(
                 title = { Text(album?.name ?: "专辑") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

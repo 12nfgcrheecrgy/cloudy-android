@@ -59,6 +59,7 @@ data class PlayerState(
     val chorusEndMs: Long = -1,
 ) {
     val track: Track? get() = queue.getOrNull(index)
+    val playMode: PlayMode get() = modeOf(repeatMode, shuffle)
 }
 
 /**
@@ -391,50 +392,41 @@ class PlayerRepository(
     fun previous() {
         val s = _state.value
         if (s.queue.isEmpty()) return
-        if (s.positionMs > 5000) {
-            seekTo(0)
-            return
-        }
-        val prev = if (s.shuffle) randomOtherIndex(s) else (s.index - 1 + s.queue.size).mod(s.queue.size)
+        val prev = previousQueueIndex(s.shuffle, s.queue.size, s.index) ?: return
         startPlay(s.queue, prev, 0, s.source)
     }
 
     fun setRepeat(mode: Int) {
-        _state.update { it.copy(repeatMode = mode.coerceIn(0, 2)) }
+        val (repeat, shuffle) = normalizeMode(mode, _state.value.shuffle)
+        _state.update { it.copy(repeatMode = repeat, shuffle = shuffle) }
         persist()
     }
 
     fun setShuffle(on: Boolean) {
-        _state.update { it.copy(shuffle = on) }
+        val (repeat, shuffle) = normalizeMode(_state.value.repeatMode, on)
+        _state.update { it.copy(repeatMode = repeat, shuffle = shuffle) }
+        persist()
+    }
+
+    /** The single mode button: 顺序 → 列表循环 → 单曲循环 → 随机 → 顺序. */
+    fun cycleMode() {
+        val next = modeFields(nextMode(_state.value.playMode))
+        _state.update { it.copy(repeatMode = next.first, shuffle = next.second) }
         persist()
     }
 
     private fun advance(auto: Boolean) {
         val s = _state.value
-        if (s.queue.isEmpty()) return
-        // Repeat one replays in place rather than asking for the stream again.
-        if (s.repeatMode == 2) {
-            controller?.seekTo(0)
-            controller?.play()
-            _state.update { it.copy(positionMs = 0) }
-            return
+        when (val step = nextQueueStep(s.repeatMode, s.shuffle, s.queue.size, s.index, auto)) {
+            QueueStep.ReplayCurrent -> {
+                // Repeat one replays in place rather than asking for the stream again.
+                controller?.seekTo(0)
+                controller?.play()
+                _state.update { it.copy(positionMs = 0) }
+            }
+            QueueStep.Stop -> Unit
+            is QueueStep.Play -> startPlay(s.queue, step.index, 0, s.source)
         }
-        val target = when {
-            s.shuffle -> randomOtherIndex(s)
-            s.index + 1 < s.queue.size -> s.index + 1
-            s.repeatMode == 1 || !auto -> 0
-            else -> return // the queue ended
-        }
-        startPlay(s.queue, target, 0, s.source)
-    }
-
-    private fun randomOtherIndex(s: PlayerState): Int {
-        if (s.queue.size <= 1) return s.index
-        var i: Int
-        do {
-            i = s.queue.indices.random()
-        } while (i == s.index)
-        return i
     }
 
     /** The level comes from the settings; a new one replays in place if playing. */

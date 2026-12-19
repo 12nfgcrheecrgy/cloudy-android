@@ -3,14 +3,18 @@ package moe.cloudy.android.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
@@ -23,8 +27,15 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,6 +43,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -41,6 +53,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import kotlinx.coroutines.launch
 import coil.compose.AsyncImage
 import moe.cloudy.android.ui.components.sizedCover
 import androidx.compose.material.icons.outlined.Explore
@@ -79,6 +92,11 @@ import moe.cloudy.android.ui.pages.PlaylistDetailScreen
 import moe.cloudy.android.ui.pages.PlayerScreen
 import moe.cloudy.android.ui.pages.SearchPage
 import moe.cloudy.android.ui.pages.SettingsPage
+import moe.cloudy.android.ui.shell.DesktopPlayerBar
+import moe.cloudy.android.ui.shell.SidebarContent
+import moe.cloudy.android.ui.theme.CloudyCorners
+import moe.cloudy.android.ui.theme.LocalCloudyPalette
+import kotlin.math.min
 
 /** The top-level destinations, the desktop sidebar's counterpart. */
 enum class CloudyDestination(val route: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
@@ -89,6 +107,11 @@ enum class CloudyDestination(val route: String, val label: String, val icon: and
 }
 
 const val ROUTE_SETTINGS = "settings"
+const val ROUTE_HOME = "home"
+const val ROUTE_DISCOVERY = "discovery"
+const val ROUTE_SEARCH = "search"
+const val ROUTE_MINE = "mine"
+const val ROUTE_SEARCH_QUERY = "search?q={q}"
 const val ROUTE_LOGIN = "login"
 const val ROUTE_PLAYER = "player"
 const val ROUTE_PLAYLIST = "playlist/{id}"
@@ -118,48 +141,41 @@ fun playlistRoute(id: Long): String = "playlist/$id"
 fun albumRoute(id: Long): String = "album/$id"
 fun artistRoute(id: Long): String = "artist/$id"
 fun userRoute(id: Long): String = "user/$id"
+fun searchRoute(query: String): String = "search?q=" + android.net.Uri.encode(query)
 
 @Composable
 fun CloudyNavHost(app: CloudyApp) {
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
-    val topLevelRoutes = CloudyDestination.entries.map { it.route }.toSet()
-
-    Scaffold(
-        bottomBar = {
-            // The playing bar stays on detail pages too; the tabs only on the
-            // top-level ones. The player page has its own full layout.
-            if (currentRoute != ROUTE_PLAYER) {
-                val playerState by app.player.state.collectAsStateWithLifecycle()
-                Column(modifier = Modifier.navigationBarsPadding()) {
-                    MiniPlayer(
-                        state = playerState,
-                        onClick = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
-                        onToggle = { app.player.toggle() },
-                    )
-                    if (currentRoute != null && currentRoute in topLevelRoutes) {
-                        CloudyBottomBar(
-                            currentRoute = currentRoute,
-                            onSelect = { dest ->
-                                navController.navigate(dest.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
-                                    }
-                                    launchSingleTop = true
-                                    restoreState = true
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-        },
-    ) { padding ->
+    val wide = LocalConfiguration.current.screenWidthDp >= 840
+    val drawerState = rememberDrawerState(DrawerValue.Closed)
+    val drawerScope = rememberCoroutineScope()
+    val palette = LocalCloudyPalette.current
+    val showShell = currentRoute != ROUTE_PLAYER
+    val openSidebar: (() -> Unit)? = if (wide) null else ({ drawerScope.launch { drawerState.open() } })
+    val navigateSide: (String) -> Unit = { route ->
+        drawerScope.launch { drawerState.close() }
+        navController.navigate(route) {
+            popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+            launchSingleTop = true
+            restoreState = true
+        }
+    }
+    fun openSearch(query: String) {
+        drawerScope.launch { drawerState.close() }
+        navController.navigate(searchRoute(query)) {
+            launchSingleTop = true
+        }
+    }
+    LaunchedEffect(currentRoute) {
+        if (drawerState.isOpen) drawerState.close()
+    }
+    val navContent: @Composable () -> Unit = {
         NavHost(
             navController = navController,
             startDestination = CloudyDestination.HOME.route,
-            modifier = Modifier.padding(padding),
+            modifier = Modifier.fillMaxSize(),
         ) {
             composable(CloudyDestination.HOME.route) {
                 HomePage(
@@ -189,7 +205,14 @@ fun CloudyNavHost(app: CloudyApp) {
                     onOpenListen = { navController.navigate(ROUTE_LISTEN) },
                 )
             }
-            composable(CloudyDestination.SEARCH.route) {
+            composable(
+                ROUTE_SEARCH_QUERY,
+                arguments = listOf(navArgument("q") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                }),
+            ) { entry ->
+                val initialQuery = entry.arguments?.getString("q").orEmpty()
                 SearchPage(
                     netease = app.netease,
                     player = app.player,
@@ -199,6 +222,7 @@ fun CloudyNavHost(app: CloudyApp) {
                     onOpenArtist = { id -> navController.navigate(artistRoute(id)) },
                     onOpenUser = { id -> navController.navigate(userRoute(id)) },
                     onOpenPodcast = { id -> navController.navigate("podcast/$id") },
+                    initialQuery = initialQuery,
                 )
             }
             composable(CloudyDestination.MINE.route) {
@@ -430,6 +454,63 @@ fun CloudyNavHost(app: CloudyApp) {
             }
             composable(ROUTE_THANKS) {
                 ThanksPage(app = app, onBack = { navController.popBackStack() })
+            }
+        }
+    }
+    CompositionLocalProvider(LocalOpenSidebar provides openSidebar) {
+        if (wide) {
+            Row(Modifier.fillMaxSize().background(palette.bg)) {
+                if (showShell) {
+                    SidebarContent(
+                        app = app,
+                        currentRoute = currentRoute,
+                        onNavigate = navigateSide,
+                        onSearch = ::openSearch,
+                        onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
+                        modifier = Modifier.width(232.dp),
+                    )
+                }
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    Box(Modifier.fillMaxWidth().weight(1f)) { navContent() }
+                    if (showShell) {
+                        DesktopPlayerBar(
+                            app = app,
+                            onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
+                        )
+                    }
+                }
+            }
+        } else {
+            val sideWidth = min(320, (LocalConfiguration.current.screenWidthDp * 0.86f).toInt()).dp
+            ModalNavigationDrawer(
+                drawerState = drawerState,
+                gesturesEnabled = showShell,
+                drawerContent = {
+                    ModalDrawerSheet(
+                        modifier = Modifier.width(sideWidth),
+                        drawerShape = CloudyCorners.dialog,
+                        drawerContainerColor = palette.sidebar,
+                        drawerContentColor = palette.text,
+                    ) {
+                        SidebarContent(
+                            app = app,
+                            currentRoute = currentRoute,
+                            onNavigate = navigateSide,
+                            onSearch = ::openSearch,
+                            onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
+                        )
+                    }
+                },
+            ) {
+                Column(Modifier.fillMaxSize().background(palette.bg)) {
+                    Box(Modifier.fillMaxWidth().weight(1f)) { navContent() }
+                    if (showShell) {
+                        DesktopPlayerBar(
+                            app = app,
+                            onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
+                        )
+                    }
+                }
             }
         }
     }

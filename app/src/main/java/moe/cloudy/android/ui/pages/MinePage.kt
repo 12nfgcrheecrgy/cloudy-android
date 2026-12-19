@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -35,6 +36,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import moe.cloudy.android.data.netease.AccountRepository
 import moe.cloudy.android.data.netease.Playlist
+import moe.cloudy.android.ui.LocalOpenSidebar
+import moe.cloudy.android.ui.kit.CloudyIconButton
 
 /** 我的：登录后是账号和歌单，未登录时请人扫码。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -57,11 +60,17 @@ fun MinePage(
     val playlists by account.playlists.collectAsStateWithLifecycle()
     val loading by account.loading.collectAsStateWithLifecycle()
     val error by account.error.collectAsStateWithLifecycle()
+    val openSidebar = LocalOpenSidebar.current
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            moe.cloudy.android.ui.kit.CloudyTopBar(
                 title = { Text("我的") },
+                navigationIcon = {
+                    if (openSidebar != null) {
+                        CloudyIconButton(Icons.Filled.Menu, "打开侧栏", openSidebar, iconSize = 18.dp)
+                    }
+                },
                 actions = {
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Filled.Settings, contentDescription = "设置")

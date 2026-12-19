@@ -90,7 +90,7 @@ fun LocalMusicPage(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            moe.cloudy.android.ui.kit.CloudyTopBar(
                 title = { Text("本地音乐") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

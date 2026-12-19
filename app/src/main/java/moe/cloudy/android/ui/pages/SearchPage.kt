@@ -13,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -46,6 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import moe.cloudy.android.ui.components.sizedCover
+import moe.cloudy.android.ui.LocalOpenSidebar
+import moe.cloudy.android.ui.kit.CloudyIconButton
+import moe.cloudy.android.ui.kit.CloudySearchField
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import moe.cloudy.android.data.netease.AlbumProfile
@@ -72,8 +76,9 @@ fun SearchPage(
     onOpenArtist: (Long) -> Unit,
     onOpenUser: (Long) -> Unit = {},
     onOpenPodcast: (Long) -> Unit = {},
+    initialQuery: String = "",
 ) {
-    var query by remember { mutableStateOf("") }
+    var query by remember { mutableStateOf(initialQuery) }
     var type by remember { mutableStateOf(SearchType.SONGS) }
     var result by remember { mutableStateOf<SearchResult?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -82,6 +87,7 @@ fun SearchPage(
     var suggestions by remember { mutableStateOf<Suggestions?>(null) }
     var lastSubmitted by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+    val openSidebar = LocalOpenSidebar.current
 
     // As the query is typed, ask what it may be after, once typing pauses.
     LaunchedEffect(query) {
@@ -108,6 +114,13 @@ fun SearchPage(
         }
     }
 
+    LaunchedEffect(initialQuery) {
+        if (initialQuery.isNotBlank()) {
+            query = initialQuery
+            submit()
+        }
+    }
+
     val showSuggest by remember {
         derivedStateOf {
             val s = suggestions
@@ -117,10 +130,19 @@ fun SearchPage(
     }
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("搜索") }) },
+        topBar = {
+            moe.cloudy.android.ui.kit.CloudyTopBar(
+                title = { Text("搜索") },
+                navigationIcon = {
+                    if (openSidebar != null) {
+                        CloudyIconButton(Icons.Filled.Menu, "打开侧栏", openSidebar, iconSize = 18.dp)
+                    }
+                },
+            )
+        },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            androidx.compose.material3.TextField(
+            CloudySearchField(
                 value = query,
                 onValueChange = {
                     query = it
@@ -132,33 +154,17 @@ fun SearchPage(
                         lastSubmitted = null
                     }
                 },
-                placeholder = { Text("搜索歌曲、歌手、专辑、歌单、播客") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (query.isNotEmpty()) {
-                        IconButton(onClick = {
-                            query = ""
-                            result = null
-                            suggestions = null
-                            searched = false
-                            lastSubmitted = null
-                            error = null
-                        }) {
-                            Icon(Icons.Filled.Clear, contentDescription = "清除")
-                        }
-                    }
+                placeholder = "搜索歌曲、歌手、专辑、歌单、播客",
+                onSubmit = { submit() },
+                onClear = {
+                    query = ""
+                    result = null
+                    suggestions = null
+                    searched = false
+                    lastSubmitted = null
+                    error = null
                 },
-                singleLine = true,
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-                colors = androidx.compose.material3.TextFieldDefaults.colors(
-                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                    focusedIndicatorColor = Color.Transparent,
-                    unfocusedIndicatorColor = Color.Transparent,
-                ),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { submit() }),
             )
             LazyRow(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp),

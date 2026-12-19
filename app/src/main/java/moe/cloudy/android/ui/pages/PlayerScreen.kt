@@ -30,17 +30,14 @@ import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Repeat
 import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.QueueMusic
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.RepeatOne
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -75,12 +72,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import coil.compose.AsyncImage
 import moe.cloudy.android.data.netease.songThread
 import moe.cloudy.android.data.store.Settings
 import moe.cloudy.android.player.PlayerRepository
+import moe.cloudy.android.player.PlayMode
 import moe.cloudy.android.ui.components.CommentsSheet
 import moe.cloudy.android.ui.components.CoverBackdrop
 import moe.cloudy.android.ui.components.NowPlayingBackdrop
@@ -92,7 +91,7 @@ import moe.cloudy.android.ui.components.sizedCover
 /** 正在播放：封面、进度、控制与歌词。 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayerScreen(
+fun LegacyPlayerScreen(
     app: moe.cloudy.android.CloudyApp,
     onBack: () -> Unit,
     onOpenAnalysis: () -> Unit = {},
@@ -266,11 +265,11 @@ fun PlayerScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconButton(onClick = { player.setShuffle(!state.shuffle) }) {
+                IconButton(onClick = { player.cycleMode() }) {
                     Icon(
-                        Icons.Filled.Shuffle,
-                        contentDescription = "随机播放",
-                        tint = if (state.shuffle) MaterialTheme.colorScheme.primary
+                        playModeIcon(state.playMode),
+                        contentDescription = state.playMode.label,
+                        tint = if (state.playMode != PlayMode.ORDER) MaterialTheme.colorScheme.primary
                         else MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -291,13 +290,8 @@ fun PlayerScreen(
                 IconButton(onClick = { player.next() }) {
                     Icon(Icons.Filled.SkipNext, contentDescription = "下一首")
                 }
-                IconButton(onClick = { player.setRepeat((state.repeatMode + 1) % 3) }) {
-                    Icon(
-                        if (state.repeatMode == 2) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
-                        contentDescription = "循环模式",
-                        tint = if (state.repeatMode != 0) MaterialTheme.colorScheme.primary
-                        else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                IconButton(onClick = { showQueue = true }) {
+                    Icon(Icons.Filled.QueueMusic, contentDescription = "播放队列")
                 }
             }
             Row(
@@ -305,9 +299,6 @@ fun PlayerScreen(
                 horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                androidx.compose.material3.TextButton(onClick = { showQueue = true }) {
-                    Text("播放队列（${state.queue.size}）")
-                }
                 if (state.chorusStartMs >= 0) {
                     androidx.compose.material3.TextButton(onClick = { player.seekToChorus() }) { Text("跳到副歌") }
                 }
@@ -369,6 +360,13 @@ fun PlayerScreen(
             }
         }
     }
+}
+
+private fun playModeIcon(mode: PlayMode): ImageVector = when (mode) {
+    PlayMode.ORDER -> Icons.Filled.FormatListNumbered
+    PlayMode.LOOP -> Icons.Filled.Repeat
+    PlayMode.ONE -> Icons.Filled.RepeatOne
+    PlayMode.SHUFFLE -> Icons.Filled.Shuffle
 }
 
 @Composable

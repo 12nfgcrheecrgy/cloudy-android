@@ -205,7 +205,7 @@ fun RecognitionPage(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            moe.cloudy.android.ui.kit.CloudyTopBar(
                 title = { Text("听歌识曲") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

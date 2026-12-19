@@ -115,7 +115,7 @@ fun LoginScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            moe.cloudy.android.ui.kit.CloudyTopBar(
                 title = { Text("扫码登录") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

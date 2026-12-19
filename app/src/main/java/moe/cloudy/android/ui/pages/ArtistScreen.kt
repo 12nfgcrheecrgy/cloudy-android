@@ -102,7 +102,7 @@ fun ArtistScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            moe.cloudy.android.ui.kit.CloudyTopBar(
                 title = { Text(artist?.name ?: "歌手") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

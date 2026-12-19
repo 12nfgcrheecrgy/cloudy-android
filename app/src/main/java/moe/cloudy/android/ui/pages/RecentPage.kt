@@ -49,7 +49,7 @@ fun RecentPage(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            moe.cloudy.android.ui.kit.CloudyTopBar(
                 title = { Text("最近播放") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

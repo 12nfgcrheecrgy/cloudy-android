@@ -288,6 +288,22 @@ suspend fun NeteaseClient.subscribedPodcasts(): List<Podcast> {
     return out
 }
 
+/** 我的专辑: the albums the listener saved, those saved last first. */
+suspend fun NeteaseClient.subscribedAlbums(): List<AlbumProfile> {
+    val out = mutableListOf<AlbumProfile>()
+    var offset = 0
+    while (true) {
+        val root = get("/api/album/sublist", mapOf("limit" to "100", "offset" to offset.toString(), "total" to "true"))
+        val page = root.jsonObject["data"]?.jsonArray?.map {
+            json.decodeFromJsonElement(AlbumProfile.serializer(), it)
+        } ?: emptyList()
+        out += page
+        if (root.jsonObject["hasMore"]?.jsonPrimitive?.booleanOrNull != true || page.isEmpty()) break
+        offset += 100
+    }
+    return out
+}
+
 suspend fun NeteaseClient.subscribeAlbum(id: Long, subscribe: Boolean) {
     val path = if (subscribe) "/api/album/sub" else "/api/album/unsub"
     val root = postForm(path, mapOf("id" to id.toString()))

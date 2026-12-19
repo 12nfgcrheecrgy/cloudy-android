@@ -14,6 +14,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +39,8 @@ import moe.cloudy.android.data.netease.Chart
 import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.netease.Playlist
 import moe.cloudy.android.ui.kit.ActionControl
+import moe.cloudy.android.ui.LocalOpenSidebar
+import moe.cloudy.android.ui.kit.CloudyIconButton
 
 /** 发现：推荐歌单与排行榜。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -56,6 +60,7 @@ fun DiscoveryPage(
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableStateOf(0) }
+    val openSidebar = LocalOpenSidebar.current
 
     LaunchedEffect(attempt) {
         val featuredResult = runCatching { netease.featuredPlaylists(30) }
@@ -66,7 +71,18 @@ fun DiscoveryPage(
         loading = false
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("发现") }) }) { padding ->
+    Scaffold(
+        topBar = {
+            moe.cloudy.android.ui.kit.CloudyTopBar(
+                title = { Text("发现") },
+                navigationIcon = {
+                    if (openSidebar != null) {
+                        CloudyIconButton(Icons.Filled.Menu, "打开侧栏", openSidebar, iconSize = 18.dp)
+                    }
+                },
+            )
+        },
+    ) { padding ->
         when {
             loading -> CircularProgressIndicator(modifier = Modifier.padding(padding).padding(24.dp))
             error != null && featured.isEmpty() && charts.isEmpty() -> Column(

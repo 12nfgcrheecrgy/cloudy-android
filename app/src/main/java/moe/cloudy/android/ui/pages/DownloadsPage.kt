@@ -47,7 +47,7 @@ fun DownloadsPage(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            moe.cloudy.android.ui.kit.CloudyTopBar(
                 title = { Text("下载") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

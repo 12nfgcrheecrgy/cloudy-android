@@ -113,7 +113,7 @@ fun CloudPage(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            moe.cloudy.android.ui.kit.CloudyTopBar(
                 title = { Text("云盘") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

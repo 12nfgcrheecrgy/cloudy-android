@@ -74,7 +74,7 @@ fun PodcastsPage(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            moe.cloudy.android.ui.kit.CloudyTopBar(
                 title = { Text("播客") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
@@ -215,7 +215,7 @@ fun PodcastDetailPage(
 
     Scaffold(
         topBar = {
-            TopAppBar(
+            moe.cloudy.android.ui.kit.CloudyTopBar(
                 title = { Text(podcast?.name ?: "播客") },
                 navigationIcon = {
                     IconButton(onClick = onBack) {

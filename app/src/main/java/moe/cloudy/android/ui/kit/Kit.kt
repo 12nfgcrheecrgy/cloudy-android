@@ -2,6 +2,7 @@ package moe.cloudy.android.ui.kit
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,14 +13,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.AlertDialog
@@ -37,6 +41,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.AlertDialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,15 +54,20 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalConfiguration
+import moe.cloudy.android.ui.theme.CloudyCorners
+import moe.cloudy.android.ui.theme.CloudyDims
+import moe.cloudy.android.ui.theme.CloudyType
+import moe.cloudy.android.ui.theme.LocalCloudyPalette
+import moe.cloudy.android.ui.LocalOpenSidebar
 
 /** The kit's shared shapes, the desktop's 8/14/20/26. */
-val KitCornerSmall = RoundedCornerShape(8.dp)
-val KitCornerMedium = RoundedCornerShape(14.dp)
-val KitCornerLarge = RoundedCornerShape(20.dp)
-val KitCornerXL = RoundedCornerShape(26.dp)
+val KitCornerSmall = CloudyCorners.small
+val KitCornerMedium = CloudyCorners.card
+val KitCornerLarge = CloudyCorners.pane
+val KitCornerXL = CloudyCorners.dialog
 
 /** A page with a top bar, the same skeleton everywhere. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun KitPage(
     title: String,
@@ -66,44 +76,53 @@ fun KitPage(
     actions: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(title, fontWeight = FontWeight.SemiBold)
-                        if (subtitle != null) {
-                            Text(
-                                subtitle,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                },
-                navigationIcon = {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                        }
-                    }
-                },
-                actions = { actions() },
-            )
-        },
-        content = content,
-    )
+    val palette = LocalCloudyPalette.current
+    val openSidebar = LocalOpenSidebar.current
+    val pad = if (LocalConfiguration.current.screenWidthDp >= 840) CloudyDims.pagePadWide else CloudyDims.pagePad
+    Column(
+        modifier = Modifier.fillMaxSize().background(palette.bg).statusBarsPadding(),
+    ) {
+        if (onBack != null || openSidebar != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = pad - 8.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (openSidebar != null) {
+                    CloudyIconButton(Icons.Filled.Menu, "打开侧栏", openSidebar, iconSize = 18.dp)
+                }
+                if (onBack != null) {
+                    CloudyIconButton(Icons.AutoMirrored.Filled.ArrowBack, "返回", onBack, iconSize = 18.dp)
+                }
+                Spacer(Modifier.weight(1f))
+                actions()
+            }
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = pad).padding(
+                top = if (onBack == null && openSidebar == null) 16.dp else 0.dp,
+                bottom = 14.dp,
+            ),
+        ) {
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = CloudyType.group, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(4.dp))
+            }
+            Text(title, style = CloudyType.pageTitle, color = palette.text)
+        }
+        Box(Modifier.fillMaxSize().weight(1f)) {
+            content(PaddingValues(0.dp))
+        }
+    }
 }
 
 /** A group's heading; groups hold two rows or more. */
 @Composable
 fun SettingSection(title: String, hint: String? = null) {
-    Column(modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 4.dp)) {
-        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
+    val palette = LocalCloudyPalette.current
+    Column(modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 26.dp, bottom = 6.dp)) {
+        Text(title, style = CloudyType.group, color = palette.muted)
         if (hint != null) {
-            Text(hint, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(hint, style = CloudyType.small, color = palette.faint)
         }
     }
 }
@@ -121,6 +140,7 @@ fun SettingRow(
     modifier: Modifier = Modifier,
     control: @Composable () -> Unit,
 ) {
+    val palette = LocalCloudyPalette.current
     var showDesc by remember { mutableStateOf(false) }
     Row(
         modifier = modifier
@@ -136,7 +156,8 @@ fun SettingRow(
     ) {
         Text(
             name,
-            style = MaterialTheme.typography.bodyLarge,
+            style = CloudyType.rowTitle,
+            color = palette.text,
             modifier = Modifier.weight(1f).padding(end = 12.dp),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -144,12 +165,15 @@ fun SettingRow(
         control()
     }
     if (showDesc && desc != null) {
-        AlertDialog(
-            onDismissRequest = { showDesc = false },
-            confirmButton = { TextButton(onClick = { showDesc = false }) { Text("知道了") } },
-            title = { Text(name) },
-            text = { Text(desc, color = MaterialTheme.colorScheme.onSurfaceVariant) },
-        )
+        CloudyDialog(onDismissRequest = { showDesc = false }) {
+            Text(name, style = CloudyType.dialogTitle, color = palette.text)
+            Spacer(Modifier.height(8.dp))
+            Text(desc, style = CloudyType.secondary, color = palette.muted)
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                CloudyTextAction("知道了", { showDesc = false })
+            }
+        }
     }
 }
 
@@ -162,6 +186,7 @@ fun NavRow(
     desc: String? = null,
     onClick: () -> Unit,
 ) {
+    val palette = LocalCloudyPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -171,29 +196,29 @@ fun NavRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.bodyLarge)
+            Text(name, style = CloudyType.rowTitle, color = palette.text)
             if (desc != null) {
-                Text(desc, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(desc, style = CloudyType.small, color = palette.muted)
             }
         }
         if (value.isNotEmpty()) {
             Text(
                 value,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = CloudyType.secondary,
+                color = palette.muted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
         Spacer(Modifier.width(4.dp))
-        Text("›", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text("›", style = CloudyType.dialogTitle, color = palette.faint)
     }
 }
 
 /** A switch in a row. */
 @Composable
 fun SwitchControl(checked: Boolean, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
-    Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
+    CloudySwitch(checked = checked, onChange = onChange, enabled = enabled)
 }
 
 /** A segmented choice of two or three short labels. */
@@ -204,30 +229,7 @@ fun SegmentedControl(
     onChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier = modifier
-            .clip(KitCornerSmall)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(2.dp),
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-    ) {
-        options.forEachIndexed { index, label ->
-            val active = index == selected
-            Box(
-                modifier = Modifier
-                    .clip(KitCornerSmall)
-                    .background(if (active) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-                    .combinedClickableNoop { if (!active) onChange(index) }
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-            ) {
-                Text(
-                    label,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (active) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+    CloudySegmented(options = options, selected = selected, onChange = onChange, modifier = modifier)
 }
 
 /** A value and its ⌄, with no capsule round it, as the desktop settings rows. */
@@ -238,21 +240,50 @@ fun ChoiceControl(
     onChoose: (Int) -> Unit,
     enabled: Boolean = true,
 ) {
+    val palette = LocalCloudyPalette.current
     var open by remember { mutableStateOf(false) }
-    val index = options.indexOf(value).coerceAtLeast(0)
     Box {
-        TextButton(onClick = { open = true }, enabled = enabled) {
-            Text(value, color = MaterialTheme.colorScheme.onSurface)
-            Icon(Icons.Filled.ArrowDropDown, contentDescription = "展开", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(
+            modifier = Modifier
+                .clip(CloudyCorners.small)
+                .clickable(enabled = enabled) { open = true }
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                value,
+                style = CloudyType.button,
+                color = if (enabled) palette.text else palette.faint,
+            )
+            Icon(
+                Icons.Filled.ArrowDropDown,
+                contentDescription = "展开",
+                tint = palette.muted,
+                modifier = Modifier.size(18.dp),
+            )
         }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            shape = CloudyCorners.dialog,
+            containerColor = palette.pane,
+            tonalElevation = 0.dp,
+            shadowElevation = 12.dp,
+        ) {
             options.forEachIndexed { i, label ->
                 DropdownMenuItem(
-                    text = { Text(label) },
+                    text = {
+                        Text(
+                            label,
+                            style = CloudyType.rowTitle,
+                            color = if (i == options.indexOf(value)) palette.accent else palette.text,
+                        )
+                    },
                     onClick = {
                         onChoose(i)
                         open = false
                     },
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
                 )
             }
         }
@@ -262,16 +293,7 @@ fun ChoiceControl(
 /** An action whose words have no capsule, in the accent. */
 @Composable
 fun ActionControl(text: String, enabled: Boolean = true, danger: Boolean = false, onClick: () -> Unit) {
-    TextButton(onClick = onClick, enabled = enabled) {
-        Text(
-            text,
-            color = when {
-                !enabled -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
-                danger -> MaterialTheme.colorScheme.error
-                else -> MaterialTheme.colorScheme.primary
-            },
-        )
-    }
+    CloudyTextAction(text = text, onClick = onClick, enabled = enabled, danger = danger)
 }
 
 /** A slider with its value shown at the end. */
@@ -283,6 +305,7 @@ fun SliderControl(
     label: (Float) -> String = { it.toString() },
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalCloudyPalette.current
     Column(modifier = modifier.width(230.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Slider(
@@ -290,8 +313,20 @@ fun SliderControl(
                 onValueChange = onChange,
                 valueRange = range,
                 modifier = Modifier.weight(1f),
+                colors = androidx.compose.material3.SliderDefaults.colors(
+                    thumbColor = palette.text,
+                    activeTrackColor = palette.accent,
+                    inactiveTrackColor = palette.text.copy(alpha = 0.14f),
+                    activeTickColor = Color.Transparent,
+                    inactiveTickColor = Color.Transparent,
+                ),
             )
-            Text(label(value), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 6.dp))
+            Text(
+                label(value),
+                style = CloudyType.small,
+                color = palette.muted,
+                modifier = Modifier.padding(start = 6.dp),
+            )
         }
     }
 }
@@ -299,27 +334,28 @@ fun SliderControl(
 /** A primary action. */
 @Composable
 fun KitPrimaryButton(text: String, onClick: () -> Unit, enabled: Boolean = true, modifier: Modifier = Modifier) {
-    Button(onClick = onClick, enabled = enabled, modifier = modifier, shape = KitCornerMedium) { Text(text) }
+    CloudyPillButton(text = text, onClick = onClick, modifier = modifier, enabled = enabled, primary = true)
 }
 
 /** An empty list's words and action. */
 @Composable
 fun EmptyState(title: String, hint: String? = null, action: String? = null, onAction: (() -> Unit)? = null) {
+    val palette = LocalCloudyPalette.current
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 44.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(title, style = CloudyType.rowStrong, color = palette.text)
         if (hint != null) {
             Text(
                 hint,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = CloudyType.secondary,
+                color = palette.muted,
             )
         }
         if (action != null && onAction != null) {
-            TextButton(onClick = onAction) { Text(action) }
+            CloudyTextAction(action, onAction)
         }
     }
 }
@@ -327,13 +363,14 @@ fun EmptyState(title: String, hint: String? = null, action: String? = null, onAc
 /** An error, with a retry when one is possible. */
 @Composable
 fun ErrorState(message: String, retry: (() -> Unit)? = null) {
+    val palette = LocalCloudyPalette.current
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 36.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error)
-        if (retry != null) TextButton(onClick = retry) { Text("重试") }
+        Text(message, style = CloudyType.secondary, color = Color(0xFFE5484D))
+        if (retry != null) CloudyTextAction("重试", retry)
     }
 }
 
@@ -348,13 +385,14 @@ fun SettingsColumn(modifier: Modifier = Modifier, content: @Composable () -> Uni
 /** A caution under a row, in the warn colour. */
 @Composable
 fun WarnLine(text: String) {
+    val palette = LocalCloudyPalette.current
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Filled.Info, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.error)
+        Icon(Icons.Filled.Info, contentDescription = null, modifier = Modifier.size(15.dp), tint = Color(0xFFE5484D))
         Spacer(Modifier.width(6.dp))
-        Text(text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+        Text(text, style = CloudyType.small, color = palette.muted)
     }
 }
 
@@ -369,9 +407,7 @@ fun KitIconButton(
     enabled: Boolean = true,
     tint: Color = MaterialTheme.colorScheme.onSurface,
 ) {
-    IconButton(onClick = onClick, enabled = enabled) {
-        Icon(icon, contentDescription = label, tint = if (enabled) tint else tint.copy(alpha = 0.38f))
-    }
+    CloudyIconButton(icon = icon, contentDescription = label, onClick = onClick, enabled = enabled, tint = tint)
 }
 
 /** A pill button, in the accent or plain. */
@@ -382,14 +418,7 @@ fun KitPillButton(
     selected: Boolean = false,
     enabled: Boolean = true,
 ) {
-    TextButton(
-        onClick = onClick,
-        enabled = enabled,
-        colors = ButtonDefaults.textButtonColors(
-            containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-        ),
-        shape = KitCornerSmall,
-    ) { Text(text) }
+    CloudyPillButton(text = text, onClick = onClick, enabled = enabled, primary = selected)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
