@@ -4,8 +4,13 @@ import android.content.ComponentName
 import android.content.Context
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -26,6 +31,7 @@ import moe.cloudy.android.data.netease.chorusOf
 import moe.cloudy.android.data.netease.songTags
 import moe.cloudy.android.data.netease.secureUrl
 import moe.cloudy.android.data.netease.Track
+import moe.cloudy.android.data.netease.Stream
 import moe.cloudy.android.data.listen.ListenLogRepository
 import moe.cloudy.android.data.store.Settings
 import moe.cloudy.android.audio.AudioEngine
@@ -37,6 +43,7 @@ import java.util.concurrent.Executor
 import kotlin.coroutines.resume
 import kotlin.math.min
 import kotlin.math.pow
+import java.util.concurrent.ConcurrentHashMap
 
 /** What the player shows: the queue, where it is, and the lyrics of the track. */
 data class PlayerState(
@@ -68,6 +75,7 @@ data class PlayerState(
  * main thread only; resolving a stream happens off it. A generation counter
  * drops a reply that a newer play() made stale, as the desktop's does.
  */
+@androidx.annotation.OptIn(UnstableApi::class)
 class PlayerRepository(
     private val context: Context,
     private val netease: NeteaseClient,
@@ -91,6 +99,12 @@ class PlayerRepository(
     private var trackGainDb = 0.0
     private var chorusGen = 0
     private var autoGen = 0
+    private var prefetchJob: Job? = null
+    @Volatile
+    private var prefetchWriter: CacheWriter? = null
+    private val resolvedStreams = ConcurrentHashMap<String, ResolvedStream>()
+    private val prefetching = ConcurrentHashMap.newKeySet<String>()
+    private data class ResolvedStream(val stream: Stream, val at: Long)
     /** Where a downloaded copy of a track may be; set by the app container. */
     @Volatile
     var localLookup: ((Track) -> String?)? = null
@@ -197,6 +211,9 @@ class PlayerRepository(
     /** Plays queue[index], noting the playlist it came from, or none. */
     private fun startPlay(queue: List<Track>, index: Int, startPositionMs: Long, source: Long?) {
         if (index !in queue.indices) return
+        prefetchJob?.cancel()
+        runCatching { prefetchWriter?.cancel() }
+        prefetchWriter = null
         updateListenHeard()
         listenEventId = null
         val gen = ++playGen
@@ -251,8 +268,18 @@ class PlayerRepository(
                     )
                     .build()
             } else {
-                val stream = withContext(Dispatchers.IO) {
-                    runCatching { netease.songURL(track.id, _state.value.level) }
+                val level = _state.value.level
+                val key = streamKey(track.id, level)
+                val now = System.currentTimeMillis()
+                val cachedStream = resolvedStreams[key]
+                    ?.takeIf { now - it.at <= STREAM_TTL_MS && it.stream.url.isNotEmpty() }
+                    ?.stream
+                val stream = if (cachedStream != null) {
+                    Result.success(cachedStream)
+                } else {
+                    withContext(Dispatchers.IO) {
+                        runCatching { netease.songURL(track.id, level) }
+                    }
                 }
                 if (gen != playGen) return@launch // a newer play() came
                 val result = stream.getOrElse { e ->
@@ -260,6 +287,9 @@ class PlayerRepository(
                     return@launch
                 }
                 if (gen != playGen) return@launch
+                if (cachedStream == null) {
+                    resolvedStreams[key] = ResolvedStream(result, System.currentTimeMillis())
+                }
                 trackGainDb = result.gain
                 recomputeGain()
                 updateVolume()
@@ -279,8 +309,88 @@ class PlayerRepository(
             c.prepare()
             if (startPositionMs > 0) c.seekTo(startPositionMs)
             c.play()
+            schedulePrefetch(queue, index)
         }
     }
+
+    /**
+     * 预加载下一首: resolve its URL once and keep the first ~30 seconds in
+     * the same Media3 stream cache the player reads. The next song then
+     * starts from the cache while the rest streams in. Failures are silent;
+     * the normal startPlay path remains the fallback.
+     */
+    private fun schedulePrefetch(queue: List<Track>, index: Int) {
+        prefetchJob?.cancel()
+        runCatching { prefetchWriter?.cancel() }
+        prefetchWriter = null
+        val state = _state.value
+        if (index !in queue.indices || queue.size <= 1 || state.shuffle) return
+        val nextIndex = (index + 1) % queue.size
+        if (nextIndex == index) return
+        val next = queue[nextIndex]
+        val level = state.level
+        val key = streamKey(next.id, level)
+        if (next.localPath.isNotEmpty()) return
+        if (userSettings.preferLocal && localLookup?.invoke(next) != null) return
+        if (prefetching.contains(key)) return
+        prefetchJob = scope.launch {
+            delay(1500)
+            // Leave the current stream the bandwidth it needs; only prefetch
+            // once it has a few seconds buffered ahead (or is a local file).
+            val playingLocal = _state.value.track?.localPath?.isNotEmpty() == true
+            val c = controller
+            if (!playingLocal && (c == null || c.bufferedPosition - c.currentPosition < 5000)) {
+                return@launch
+            }
+            val cached = resolvedStreams[key]?.takeIf { System.currentTimeMillis() - it.at <= STREAM_TTL_MS }?.stream
+            val stream = cached ?: withContext(Dispatchers.IO) {
+                runCatching { netease.songURL(next.id, level) }.getOrNull()
+            } ?: return@launch
+            if (stream.url.isEmpty() || !prefetching.add(key)) return@launch
+            try {
+                resolvedStreams[key] = ResolvedStream(stream, System.currentTimeMillis())
+                cachePrefetch(stream.url, prefetchLength(stream, next))
+            } finally {
+                prefetching.remove(key)
+            }
+        }
+    }
+
+    @androidx.annotation.OptIn(UnstableApi::class)
+    private suspend fun cachePrefetch(url: String, length: Long) = withContext(Dispatchers.IO) {
+        val cache = SimpleCacheHolder.get(context)
+        val factory = CacheDataSource.Factory()
+            .setCache(cache)
+            .setUpstreamDataSourceFactory(DefaultDataSource.Factory(context))
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        val dataSource = factory.createDataSourceForDownloading()
+        val spec = DataSpec.Builder()
+            .setUri(url)
+            .setPosition(0)
+            .setLength(length)
+            .build()
+        val writer = CacheWriter(dataSource, spec, ByteArray(64 * 1024), null)
+        prefetchWriter = writer
+        try {
+            writer.cache()
+        } catch (_: Exception) {
+            // A cancelled or failed prefetch never affects playback.
+        } finally {
+            if (prefetchWriter === writer) prefetchWriter = null
+        }
+    }
+
+    private fun prefetchLength(stream: Stream, track: Track): Long {
+        val duration = track.duration
+        val size = stream.size
+        if (duration > 0 && size > 0) {
+            val proportional = size * (PREFETCH_SECONDS * 1000L) / duration
+            return proportional.coerceIn(PREFETCH_MIN_BYTES, PREFETCH_CAP_BYTES)
+        }
+        return 1_000_000L
+    }
+
+    private fun streamKey(id: Long, level: String): String = "$id:$level"
 
     fun pause() {
         updateListenHeard()
@@ -600,6 +710,10 @@ class PlayerRepository(
 
     private companion object {
         val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        const val STREAM_TTL_MS = 10L * 60 * 1000
+        const val PREFETCH_SECONDS = 30
+        const val PREFETCH_MIN_BYTES = 256L * 1024
+        const val PREFETCH_CAP_BYTES = 8L * 1024 * 1024
 
         fun playbackFile(context: Context): File = File(context.filesDir, "playback.json")
 
