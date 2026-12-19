@@ -107,7 +107,7 @@ fun LocalMusicPage(
     ) { padding ->
         when {
             loading -> CircularProgressIndicator(modifier = Modifier.padding(padding).padding(24.dp))
-            error != null -> Text(
+            error != null && songs.isEmpty() -> Text(
                 error!!,
                 modifier = Modifier.padding(padding).padding(24.dp),
                 color = MaterialTheme.colorScheme.error,
