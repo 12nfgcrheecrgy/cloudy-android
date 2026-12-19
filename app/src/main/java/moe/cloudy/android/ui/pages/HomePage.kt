@@ -201,15 +201,15 @@ fun HomePage(
                             if (s != null && s.songs.isNotEmpty()) {
                                 item {
                                     Row(
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
-                                        Text("风格推荐", style = MaterialTheme.typography.titleMedium)
+                                        Text("风格推荐", style = MaterialTheme.typography.titleLarge, color = palette.text)
                                         if (s.picked.name.isNotBlank()) {
                                             Text(
                                                 "  ${s.picked.name}",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                style = CloudyType.secondary,
+                                                color = palette.muted,
                                             )
                                         }
                                         CloudyTextAction("全部", onOpenStyle)
@@ -227,10 +227,10 @@ fun HomePage(
                         "radar" -> if (signedIn && radarLists.isNotEmpty()) {
                             item {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text("私人雷达", style = MaterialTheme.typography.titleMedium)
+                                    Text("私人雷达", style = MaterialTheme.typography.titleLarge, color = palette.text)
                                     CloudyTextAction("全部", onOpenRadar)
                                 }
                             }
@@ -252,15 +252,15 @@ fun HomePage(
                         "fm" -> if (signedIn) {
                             item {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("私人 FM", style = MaterialTheme.typography.titleMedium)
+                                        Text("私人 FM", style = MaterialTheme.typography.titleLarge, color = palette.text)
                                         Text(
                                             "按你的口味放下一批歌",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = CloudyType.secondary,
+                                            color = palette.muted,
                                         )
                                     }
                                     androidx.compose.material3.TextButton(onClick = {
@@ -279,15 +279,15 @@ fun HomePage(
                         "weekly" -> if (signedIn) {
                             item {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("听歌周报", style = MaterialTheme.typography.titleMedium)
+                                        Text("听歌周报", style = MaterialTheme.typography.titleLarge, color = palette.text)
                                         Text(
                                             weeklyMinutes?.let { total -> "本周已听 $total 分钟" } ?: "本周听了多久、哪些歌",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            style = CloudyType.secondary,
+                                            color = palette.muted,
                                         )
                                     }
                                     CloudyTextAction("查看", onOpenListen)
@@ -317,10 +317,10 @@ fun HomePage(
                         "recent" -> if (recent.isNotEmpty()) {
                             item {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text("最近播放", style = MaterialTheme.typography.titleMedium)
+                                    Text("最近播放", style = MaterialTheme.typography.titleLarge, color = palette.text)
                                     CloudyTextAction("全部", onOpenRecent)
                                 }
                             }
@@ -506,7 +506,7 @@ private fun SectionTitle(text: String) {
     val palette = LocalCloudyPalette.current
     Text(
         text,
-        style = CloudyType.section,
+        style = MaterialTheme.typography.titleLarge,
         color = palette.text,
         modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
     )

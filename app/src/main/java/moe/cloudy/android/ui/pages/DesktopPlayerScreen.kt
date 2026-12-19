@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -37,9 +38,8 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -61,6 +61,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
@@ -76,11 +78,13 @@ import moe.cloudy.android.ui.components.sizedCover
 import moe.cloudy.android.ui.kit.CloudyIconButton
 import moe.cloudy.android.ui.kit.CloudyPlayButton
 import moe.cloudy.android.ui.kit.CloudySearchField
+import moe.cloudy.android.ui.kit.CloudySeekBar
 import moe.cloudy.android.ui.kit.CloudyTextAction
 import moe.cloudy.android.ui.theme.CloudyCorners
 import moe.cloudy.android.ui.theme.CloudyOnDark
 import moe.cloudy.android.ui.theme.CloudyType
 import moe.cloudy.android.ui.theme.LocalCloudyPalette
+import kotlin.math.min
 
 /** 正在播放: the desktop's full-window dark page, with cover left and lyrics right when there is room. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -116,8 +120,11 @@ fun PlayerScreen(
 
     CloudyOnDark {
         val palette = LocalCloudyPalette.current
-        var dragPosition by remember(state.index) { mutableStateOf<Long?>(null) }
-        val shownPosition = dragPosition ?: state.positionMs
+        val titleStyle = MaterialTheme.typography.headlineSmall.copy(
+            fontSize = 18.sp,
+            lineHeight = 23.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
 
         Box(Modifier.fillMaxSize()) {
             NowPlayingBackdrop(
@@ -198,14 +205,13 @@ fun PlayerScreen(
                         )
                     }
 
-                    val cover = @Composable { sizeFraction: Float ->
+                    val cover = @Composable { side: Dp ->
                         AsyncImage(
                             model = sizedCover(track.album.picUrl, 500),
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier
-                                .fillMaxWidth(sizeFraction)
-                                .aspectRatio(1f)
+                                .size(side)
                                 .shadow(16.dp, CloudyCorners.card, ambientColor = Color.Black, spotColor = Color.Black)
                                 .clip(CloudyCorners.card),
                         )
@@ -213,14 +219,14 @@ fun PlayerScreen(
                     val info = @Composable {
                         Text(
                             track.name,
-                            style = CloudyType.dialogTitle,
+                            style = titleStyle,
                             color = palette.text,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
                             track.artistNames + track.album.name.takeIf { it.isNotBlank() }?.let { " — $it" }.orEmpty(),
-                            style = CloudyType.secondary,
+                            style = MaterialTheme.typography.bodySmall,
                             color = palette.muted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -230,23 +236,17 @@ fun PlayerScreen(
                         }
                     }
                     val progress = @Composable {
-                        Slider(
-                            value = if (state.durationMs > 0) (shownPosition.toFloat() / state.durationMs).coerceIn(0f, 1f) else 0f,
-                            onValueChange = { v ->
-                                if (state.durationMs > 0) dragPosition = (v * state.durationMs).toLong()
+                        CloudySeekBar(
+                            progress = if (state.durationMs > 0) {
+                                (state.positionMs.toFloat() / state.durationMs).coerceIn(0f, 1f)
+                            } else 0f,
+                            onSeek = { fraction ->
+                                if (state.durationMs > 0) player.seekTo((fraction * state.durationMs).toLong())
                             },
-                            onValueChangeFinished = {
-                                dragPosition?.let { player.seekTo(it) }
-                                dragPosition = null
-                            },
-                            colors = SliderDefaults.colors(
-                                thumbColor = palette.text,
-                                activeTrackColor = palette.text,
-                                inactiveTrackColor = palette.text.copy(alpha = 0.24f),
-                                activeTickColor = Color.Transparent,
-                                inactiveTickColor = Color.Transparent,
-                            ),
                             modifier = Modifier.fillMaxWidth(),
+                            trackColor = palette.text.copy(alpha = 0.22f),
+                            activeColor = palette.text,
+                            thumbColor = palette.text,
                         )
                         if (settings.chorusMarks && state.durationMs > 0 && state.chorusEndMs > state.chorusStartMs && state.chorusStartMs >= 0) {
                             Canvas(Modifier.fillMaxWidth().height(3.dp).padding(horizontal = 18.dp)) {
@@ -261,7 +261,7 @@ fun PlayerScreen(
                             }
                         }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(formatDuration(shownPosition), style = CloudyType.small, color = palette.muted)
+                            Text(formatDuration(state.positionMs), style = CloudyType.small, color = palette.muted)
                             Text(formatDuration(state.durationMs), style = CloudyType.small, color = palette.muted)
                         }
                     }
@@ -289,7 +289,7 @@ fun PlayerScreen(
                                 playing = state.playing,
                                 loading = state.loading,
                                 onClick = { player.toggle() },
-                                size = 56.dp,
+                                size = 48.dp,
                             )
                             CloudyIconButton(
                                 Icons.Filled.SkipNext,
@@ -310,22 +310,25 @@ fun PlayerScreen(
 
                     if (wide) {
                         Row(
-                            modifier = Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 8.dp),
+                            modifier = Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Column(
-                                modifier = Modifier.fillMaxHeight().weight(0.42f),
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { cover(0.88f) }
-                                Spacer(Modifier.height(16.dp))
-                                info()
-                                Spacer(Modifier.height(8.dp))
-                                progress()
-                                controls()
-                                if (state.chorusStartMs >= 0) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                        CloudyTextAction("跳到副歌", { player.seekToChorus() })
+                            BoxWithConstraints(Modifier.fillMaxHeight().weight(0.42f)) {
+                                val coverSide = minOf(maxWidth * 0.86f, maxHeight * 0.54f)
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.Center,
+                                ) {
+                                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { cover(coverSide) }
+                                    Spacer(Modifier.height(14.dp))
+                                    info()
+                                    Spacer(Modifier.height(4.dp))
+                                    progress()
+                                    controls()
+                                    if (state.chorusStartMs >= 0) {
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                            CloudyTextAction("跳到副歌", { player.seekToChorus() })
+                                        }
                                     }
                                 }
                             }
@@ -337,26 +340,29 @@ fun PlayerScreen(
                             )
                         }
                     } else {
-                        Column(
-                            modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
-                        ) {
-                            Spacer(Modifier.height(4.dp))
-                            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { cover(0.72f) }
-                            Spacer(Modifier.height(12.dp))
-                            info()
-                            progress()
-                            controls()
-                            if (state.chorusStartMs >= 0) {
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                    CloudyTextAction("跳到副歌", { player.seekToChorus() })
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val coverSide = minOf(maxWidth * 0.70f, maxHeight * 0.38f)
+                            Column(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
+                            ) {
+                                Spacer(Modifier.height(4.dp))
+                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { cover(coverSide) }
+                                Spacer(Modifier.height(12.dp))
+                                info()
+                                progress()
+                                controls()
+                                if (state.chorusStartMs >= 0) {
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                        CloudyTextAction("跳到副歌", { player.seekToChorus() })
+                                    }
                                 }
+                                StageLyrics(
+                                    lines = state.lyrics,
+                                    positionMs = state.positionMs,
+                                    settings = settings,
+                                    modifier = Modifier.weight(1f),
+                                )
                             }
-                            StageLyrics(
-                                lines = state.lyrics,
-                                positionMs = state.positionMs,
-                                settings = settings,
-                                modifier = Modifier.weight(1f),
-                            )
                         }
                     }
                 }

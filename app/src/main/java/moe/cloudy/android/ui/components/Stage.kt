@@ -64,7 +64,7 @@ fun StageLyrics(
 ) {
     if (lines.isEmpty()) {
         Box(modifier = modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-            Text("暂无歌词", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("暂无歌词", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         return
     }

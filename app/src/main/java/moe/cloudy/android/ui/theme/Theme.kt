@@ -5,6 +5,7 @@ import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
@@ -98,6 +99,7 @@ fun CloudyTheme(settings: Settings, coverAccent: Color? = null, content: @Compos
     CompositionLocalProvider(
         LocalCloudyPalette provides palette,
         LocalCloudyMotion provides motion,
+        LocalContentColor provides palette.text,
     ) {
         MaterialTheme(
             colorScheme = scheme,
@@ -184,7 +186,10 @@ private fun materialScheme(palette: CloudyPalette, surface: Color): ColorScheme 
 fun CloudyOnDark(content: @Composable () -> Unit) {
     val current = LocalCloudyPalette.current
     val dark = cloudyPalette(true, current.accent)
-    CompositionLocalProvider(LocalCloudyPalette provides dark) {
+    CompositionLocalProvider(
+        LocalCloudyPalette provides dark,
+        LocalContentColor provides dark.text,
+    ) {
         MaterialTheme(
             colorScheme = materialScheme(dark, dark.pane),
             shapes = MaterialTheme.shapes,

@@ -5,6 +5,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
@@ -33,6 +37,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -45,6 +50,10 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
@@ -78,7 +87,7 @@ fun CloudyTopBar(
         navigationIcon()
         CompositionLocalProvider(
             LocalContentColor provides palette.text,
-            LocalTextStyle provides CloudyType.pageTitle,
+            LocalTextStyle provides MaterialTheme.typography.displaySmall,
         ) {
             Box(
                 modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
@@ -163,7 +172,7 @@ fun CloudyPlayButton(
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
-            .size(size)
+            .requiredSize(size)
             .clip(CircleShape)
             .background(palette.accent)
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
@@ -446,4 +455,59 @@ fun CloudySearchField(
             }
         },
     )
+}
+
+/** The desktop's thin progress line with a small round thumb, dragged to seek. */
+@Composable
+fun CloudySeekBar(
+    progress: Float,
+    onSeek: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    trackColor: Color = LocalCloudyPalette.current.text.copy(alpha = 0.2f),
+    activeColor: Color = LocalCloudyPalette.current.text,
+    thumbColor: Color = LocalCloudyPalette.current.text,
+) {
+    val value = progress.coerceIn(0f, 1f)
+    Box(
+        modifier = modifier
+            .height(28.dp)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val width = size.width.coerceAtLeast(1).toFloat()
+                    onSeek((down.position.x / width).coerceIn(0f, 1f))
+                    down.consume()
+                    drag(down.id) { change ->
+                        onSeek((change.position.x / width).coerceIn(0f, 1f))
+                        change.consume()
+                    }
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Canvas(Modifier.fillMaxWidth().height(28.dp)) {
+            val cy = size.height / 2f
+            val line = 3.dp.toPx()
+            val r = 5.dp.toPx()
+            val corner = CornerRadius(line / 2f)
+            drawRoundRect(
+                color = trackColor,
+                topLeft = Offset(0f, cy - line / 2f),
+                size = Size(size.width, line),
+                cornerRadius = corner,
+            )
+            val at = size.width * value
+            drawRoundRect(
+                color = activeColor,
+                topLeft = Offset(0f, cy - line / 2f),
+                size = Size(at, line),
+                cornerRadius = corner,
+            )
+            drawCircle(
+                color = thumbColor,
+                radius = r,
+                center = Offset(at.coerceIn(r, (size.width - r).coerceAtLeast(r)), cy),
+            )
+        }
+    }
 }
