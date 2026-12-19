@@ -280,16 +280,19 @@ private fun SweepText(
 ) {
     Box(modifier = Modifier.fillMaxWidth()) {
         val align = if (centered) TextAlign.Center else TextAlign.Start
+        // Both layers must use the same weight: a different one lays the text
+        // out at another width, so the lit copy slid over the dim one as a ghost.
+        val sweepStyle = style.copy(fontWeight = FontWeight.SemiBold)
         Text(
             text,
-            style = style,
+            style = sweepStyle,
             color = dim,
             textAlign = align,
             modifier = Modifier.fillMaxWidth(),
         )
         Text(
             text,
-            style = style.copy(fontWeight = FontWeight.SemiBold),
+            style = sweepStyle,
             color = lit,
             textAlign = align,
             modifier = Modifier
