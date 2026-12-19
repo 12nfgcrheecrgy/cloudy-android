@@ -334,14 +334,24 @@ class PlayerRepository(
         if (userSettings.preferLocal && localLookup?.invoke(next) != null) return
         if (prefetching.contains(key)) return
         prefetchJob = scope.launch {
-            delay(1500)
             // Leave the current stream the bandwidth it needs; only prefetch
             // once it has a few seconds buffered ahead (or is a local file).
-            val playingLocal = _state.value.track?.localPath?.isNotEmpty() == true
-            val c = controller
-            if (!playingLocal && (c == null || c.bufferedPosition - c.currentPosition < 5000)) {
-                return@launch
+            // Wait up to twelve seconds for that room.
+            var ready = false
+            var total = 0L
+            var step = 1500L
+            while (total < 12_000) {
+                delay(step)
+                total += step
+                step = 1000L
+                val playingLocal = _state.value.track?.localPath?.isNotEmpty() == true
+                val c = controller
+                if (playingLocal || (c != null && c.bufferedPosition - c.currentPosition >= 5000)) {
+                    ready = true
+                    break
+                }
             }
+            if (!ready) return@launch
             val cached = resolvedStreams[key]?.takeIf { System.currentTimeMillis() - it.at <= STREAM_TTL_MS }?.stream
             val stream = cached ?: withContext(Dispatchers.IO) {
                 runCatching { netease.songURL(next.id, level) }.getOrNull()
