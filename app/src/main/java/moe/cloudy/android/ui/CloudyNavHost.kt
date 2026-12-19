@@ -2,6 +2,7 @@ package moe.cloudy.android.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -43,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -519,17 +521,44 @@ fun CloudyNavHost(app: CloudyApp) {
                     }
                 },
             ) {
-                Column(Modifier.fillMaxSize().background(palette.bg)) {
-                    Box(Modifier.fillMaxWidth().weight(1f)) { navContent() }
-                    if (showShell) {
-                        MobilePlayerBar(
-                            app = app,
-                            onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
-                        )
-                        MobileBottomBar(
-                            currentRoute = currentRoute,
-                            avatarUrl = profile?.avatarUrl.orEmpty(),
-                            onSelect = navigateSide,
+                Box(Modifier.fillMaxSize().background(palette.bg)) {
+                    Column(Modifier.fillMaxSize()) {
+                        Box(Modifier.fillMaxWidth().weight(1f)) { navContent() }
+                        if (showShell) {
+                            MobilePlayerBar(
+                                app = app,
+                                onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
+                            )
+                            MobileBottomBar(
+                                currentRoute = currentRoute,
+                                avatarUrl = profile?.avatarUrl.orEmpty(),
+                                onSelect = navigateSide,
+                            )
+                        }
+                    }
+                    // A narrow strip at the left edge opens the sidebar even
+                    // when the swipe starts over a row that scrolls sideways.
+                    if (showShell && drawerState.isClosed) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterStart)
+                                .fillMaxHeight()
+                                .width(20.dp)
+                                .pointerInput(drawerState) {
+                                    var dragged = 0f
+                                    detectHorizontalDragGestures(
+                                        onDragStart = { dragged = 0f },
+                                        onDragEnd = { dragged = 0f },
+                                        onDragCancel = { dragged = 0f },
+                                    ) { change, dragAmount ->
+                                        if (dragAmount > 0f) dragged += dragAmount
+                                        if (dragged > 48.dp.toPx()) {
+                                            dragged = 0f
+                                            drawerScope.launch { drawerState.open() }
+                                        }
+                                        change.consume()
+                                    }
+                                },
                         )
                     }
                 }
