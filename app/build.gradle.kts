@@ -26,6 +26,11 @@ android {
         targetSdk = 35
         versionCode = 2
         versionName = "0.2.0"
+        ndk {
+            // The FFmpeg audio package carries every ABI; phones only need
+            // the two ARM ones, which keeps the APK down.
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
     }
 
     signingConfigs {
@@ -109,6 +114,10 @@ dependencies {
     implementation(libs.androidx.palette)
     implementation(libs.androidx.security.crypto)
     implementation(libs.zxing.core)
+
+    // Local WMA / AIFF / DSD files are decoded by FFmpeg when imported; the
+    // maintained FFmpegKit fork publishes the same API under its own group.
+    implementation("dev.ffmpegkit-maintained:ffmpeg-kit-audio:8.1.9")
 
     testImplementation(libs.junit)
 }

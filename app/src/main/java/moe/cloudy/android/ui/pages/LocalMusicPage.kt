@@ -14,12 +14,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
@@ -41,12 +47,45 @@ fun LocalMusicPage(
     var songs by remember { mutableStateOf<List<Track>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
+    var importing by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) {
-        runCatching { withContext(Dispatchers.IO) { library.scan() } }
-            .onSuccess { songs = it }
-            .onFailure { error = it.message }
-        loading = false
+    fun reload() {
+        scope.launch {
+            runCatching { withContext(Dispatchers.IO) { library.all() } }
+                .onSuccess { songs = it }
+                .onFailure { error = it.message }
+            loading = false
+        }
+    }
+    LaunchedEffect(Unit) { reload() }
+    val pickImport = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            importing = true
+            error = null
+            val name = runCatching {
+                context.contentResolver.query(
+                    uri,
+                    arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+                    null,
+                    null,
+                    null,
+                )?.use { c -> if (c.moveToFirst()) c.getString(0) else null }
+            }.getOrNull()
+            runCatching { library.importAudio(uri, name) }
+                .onSuccess { track ->
+                    songs = songs + track
+                    android.widget.Toast.makeText(context, "已导入「${track.name}」", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                .onFailure {
+                    val message = it.message ?: "导入失败"
+                    error = message
+                    android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
+                }
+            importing = false
+        }
     }
 
     Scaffold(
@@ -56,6 +95,11 @@ fun LocalMusicPage(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    TextButton(enabled = !importing, onClick = { pickImport.launch("*/*") }) {
+                        Text(if (importing) "导入中…" else "导入")
                     }
                 },
             )
@@ -69,7 +113,7 @@ fun LocalMusicPage(
                 color = MaterialTheme.colorScheme.error,
             )
             songs.isEmpty() -> Text(
-                "没有找到本地的歌（需要音频读取权限）",
+                "没有找到本地的歌（需要音频读取权限）；也可以用「导入」选择 MP3、FLAC、WMA、AIFF、DSD 等文件。",
                 modifier = Modifier.padding(padding).padding(24.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
