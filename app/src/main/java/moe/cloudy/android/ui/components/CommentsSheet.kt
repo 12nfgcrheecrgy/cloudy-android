@@ -50,6 +50,7 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.launch
 import moe.cloudy.android.CloudyApp
 import moe.cloudy.android.data.netease.Comment
+import moe.cloudy.android.data.netease.deleteComment
 import moe.cloudy.android.data.netease.refusalReason
 import moe.cloudy.android.data.netease.secureUrl
 import java.util.concurrent.TimeUnit
@@ -203,7 +204,25 @@ fun CommentsSheet(
                             modifier = Modifier.fillMaxWidth().weight(1f),
                         ) {
                             items(rows.size, key = { rows[it].id }) { i ->
-                                CommentRow(rows[i], onLike = { toggleLike(rows[i]) })
+                                val row = rows[i]
+                                CommentRow(
+                                    row,
+                                    onLike = { toggleLike(row) },
+                                    onDelete = if (profile?.userId == row.user.userId) {
+                                        {
+                                            scope.launch {
+                                                runCatching { app.netease.deleteComment(thread, row.id) }
+                                                    .onSuccess {
+                                                        hot = hot.filterNot { it.id == row.id }
+                                                        latest = latest.filterNot { it.id == row.id }
+                                                        total = (total - 1).coerceAtLeast(0)
+                                                        say("已删除")
+                                                    }
+                                                    .onFailure { say(refusalReason(it) ?: it.message ?: "删除失败") }
+                                            }
+                                        }
+                                    } else null,
+                                )
                             }
                             if (tab == 1 && loadingMore) {
                                 item {
@@ -270,7 +289,7 @@ private fun TabButton(label: String, on: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun CommentRow(comment: Comment, onLike: () -> Unit) {
+private fun CommentRow(comment: Comment, onLike: () -> Unit, onDelete: (() -> Unit)? = null) {
     Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
         AsyncImage(
             model = comment.user.avatarUrl.takeIf { it.isNotEmpty() }?.let { secureUrl(it) },
@@ -324,6 +343,14 @@ private fun CommentRow(comment: Comment, onLike: () -> Unit) {
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (onDelete != null) {
+                    Text(
+                        "删除",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 12.dp).clickable(onClick = onDelete),
+                    )
+                }
             }
         }
     }

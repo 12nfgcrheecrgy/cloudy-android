@@ -8,7 +8,7 @@
 - `player`: `PlaybackService` (Media3 session + stream cache), `PlayerRepository` (queue, generation counters, local files, fades), `FloatingLyricsService` (desktop lyrics overlay), `SleepTimer`.
 - `lyrics/LyricsParser.kt`: LRC/YRC, ported from the desktop `internal/lyrics`.
 - `lyrics/OtherWordLyrics.kt`: when NetEase has only line-timed lyrics, the AMLL TTML database supplies word timing; failure keeps NetEase's lines.
-- `recognition`: the audio fingerprint ported from the desktop's recognition library (KISS FFT, peaks, zlib+AES, adaptive durations) plus `Recognizer` (mic + match API).
+- `recognition`: the audio fingerprint ported from the desktop's recognition library (KISS FFT, peaks, zlib+AES, adaptive durations) plus `Recognizer` (mic, MediaProjection system audio on Android 10+, match API), `SystemCaptureService` (a mediaProjection foreground service) and the `SystemCapture` state shared with the recognition page.
 - `audio/AudioEngine.kt`: the Media3 AudioProcessor chain — ten-band EQ, presets, 8D/360°, bass, wide/stage, voice, reverb, preamp and soft limit — configured from settings and auto-picked by song tags for 智能音效/情绪调音. `PlaybackService` puts it in a custom `AudioSink`; the old system `AudioEffects.kt` is no longer attached.
 - `audio/AudioAnalysis.kt`: a tap processor after the effects, feeding live spectrum/waterfall and approximate LUFS, BPM and key to the analysis page.
 - `player/MiniWindowService.kt`: the floating mini player (overlay); `FloatingLyricsService.kt` is the desktop-lyrics overlay and follows the desktop lyrics settings.

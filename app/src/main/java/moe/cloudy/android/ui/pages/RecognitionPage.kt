@@ -2,6 +2,10 @@ package moe.cloudy.android.ui.pages
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.app.Activity
+import android.content.Context
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -9,9 +13,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -41,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -50,6 +57,9 @@ import moe.cloudy.android.data.store.RecognitionEntity
 import moe.cloudy.android.player.PlayerRepository
 import moe.cloudy.android.recognition.RecognitionMatch
 import moe.cloudy.android.recognition.Recognizer
+import moe.cloudy.android.recognition.SystemCapture
+import moe.cloudy.android.recognition.SystemCaptureService
+import moe.cloudy.android.ui.kit.SegmentedControl
 import moe.cloudy.android.ui.components.TrackRow
 import moe.cloudy.android.ui.components.formatDuration
 
@@ -72,9 +82,31 @@ fun RecognitionPage(
     var showHistory by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf<List<RecognitionEntity>>(emptyList()) }
     val json = remember { Json { ignoreUnknownKeys = true } }
+    var systemMode by remember { mutableStateOf(false) }
+    val systemState by SystemCapture.state.collectAsStateWithLifecycle()
+    val projectionManager = remember {
+        context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+    }
 
     suspend fun reloadHistory() {
         history = runCatching { app.db.recognition().latest() }.getOrDefault(emptyList())
+    }
+    suspend fun saveMatches(found: List<RecognitionMatch>) {
+        found.forEach { match ->
+            runCatching {
+                app.db.recognition().insert(
+                    RecognitionEntity(
+                        trackId = match.track.id,
+                        name = match.track.name,
+                        artist = match.track.artistNames,
+                        cover = match.track.album.picUrl,
+                        atMs = System.currentTimeMillis(),
+                        trackJson = json.encodeToString(Track.serializer(), match.track),
+                    ),
+                )
+            }
+        }
+        reloadHistory()
     }
     LaunchedEffect(Unit) { reloadHistory() }
 
@@ -116,6 +148,60 @@ fun RecognitionPage(
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted) startListening() else error = "需要麦克风权限才能识曲"
     }
+    val projectionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            matches = null
+            error = null
+            listening = true
+            level = 0f
+            SystemCaptureService.start(context, result.resultCode, result.data!!)
+        } else {
+            error = "需要允许采集系统声音"
+        }
+    }
+    val systemPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            runCatching { projectionLauncher.launch(projectionManager.createScreenCaptureIntent()) }
+                .onFailure { error = "没有可用的系统声音采集授权" }
+        } else {
+            error = "需要录音权限才能采集系统声音"
+        }
+    }
+    fun startSystem() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            error = "系统声音采集需要 Android 10 或更高版本"
+            return
+        }
+        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            runCatching { projectionLauncher.launch(projectionManager.createScreenCaptureIntent()) }
+                .onFailure { error = "没有可用的系统声音采集授权" }
+        } else {
+            systemPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    LaunchedEffect(systemState.listening, systemState.level) {
+        if (systemState.listening) {
+            listening = true
+            level = systemState.level.coerceIn(0f, 1f)
+        }
+    }
+    LaunchedEffect(systemState.done) {
+        if (systemState.done) {
+            listening = false
+            val failure = systemState.error
+            if (failure != null) {
+                matches = null
+                error = failure
+            } else {
+                val found = systemState.matches.orEmpty()
+                matches = found
+                if (found.isEmpty()) error = "没有认出这首歌" else saveMatches(found)
+            }
+            SystemCapture.clear()
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -136,6 +222,23 @@ fun RecognitionPage(
             modifier = Modifier.fillMaxSize().padding(padding),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            if (SystemCaptureService.supported()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("声音来源", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    SegmentedControl(
+                        options = listOf("麦克风", "系统声音"),
+                        selected = if (systemMode) 1 else 0,
+                        onChange = {
+                            systemMode = it == 1
+                            matches = null
+                            error = null
+                        },
+                    )
+                }
+            }
             Box(
                 modifier = Modifier.fillMaxWidth().height(120.dp).padding(24.dp),
                 contentAlignment = Alignment.Center,
@@ -154,7 +257,8 @@ fun RecognitionPage(
                             matches != null && matches!!.isEmpty() -> "没有认出这首歌"
                             matches != null -> "认出了 ${matches!!.size} 首"
                             error != null -> error!!
-                            else -> "点下面的按钮，听 12 秒"
+                            else -> if (systemMode) "点下面的按钮，听手机正在播放的声音 15 秒"
+                            else "点下面的按钮，听 15 秒"
                         },
                         color = if (error != null) MaterialTheme.colorScheme.error
                         else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -163,9 +267,13 @@ fun RecognitionPage(
             }
             Button(
                 onClick = {
-                    val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                        PackageManager.PERMISSION_GRANTED
-                    if (granted) startListening() else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    if (systemMode) {
+                        startSystem()
+                    } else {
+                        val granted = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
+                            PackageManager.PERMISSION_GRANTED
+                        if (granted) startListening() else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
                 },
                 enabled = !listening,
             ) {
@@ -173,7 +281,7 @@ fun RecognitionPage(
                     CircularProgressIndicator(modifier = Modifier.padding(end = 8.dp), strokeWidth = 2.dp)
                     Text("正在听…")
                 } else {
-                    Text("开始识曲")
+                    Text(if (systemMode) "开始听系统声音" else "开始识曲")
                 }
             }
 

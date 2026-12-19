@@ -408,6 +408,15 @@ suspend fun NeteaseClient.chorusOf(id: Long): Pair<Long, Long>? {
     return null
 }
 
+/** Deletes one of the listener's own comments from a thread. */
+suspend fun NeteaseClient.deleteComment(thread: String, commentId: Long) {
+    val root = eapiPost("/api/resource/comments/delete", buildJsonObject {
+        put("threadId", thread)
+        put("commentId", commentId.toString())
+    })
+    root.requireOk("/api/resource/comments/delete")
+}
+
 /** 歌曲百科: facts, credits and related songs of one track. */
 data class WikiSnapshot(
     val intro: String = "",

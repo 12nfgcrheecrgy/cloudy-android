@@ -2,8 +2,10 @@ package moe.cloudy.android.recognition
 
 import android.content.Context
 import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import moe.cloudy.android.data.netease.Album
@@ -39,10 +41,96 @@ class Recognizer(private val context: Context) {
         onLevel: (Float) -> Unit = {},
     ): List<RecognitionMatch> = withContext(Dispatchers.IO) {
         val (pcm, rate) = record(seconds, onLevel)
+        recognizePcm(pcm, rate)
+    }
+
+    /** The fingerprint and match of sound already read as mono PCM. */
+    suspend fun recognizePcm(pcm: FloatArray, rate: Int): List<RecognitionMatch> {
         val heardSeconds = pcm.size.toDouble() / rate
         if (heardSeconds < 1.0) throw RecognitionException("没有听到声音")
         val (rawdata, length) = Fingerprint.fingerprintAdaptive(pcm, rate, 0.0, heardSeconds)
-        match(rawdata, length.formDuration)
+        return match(rawdata, length.formDuration)
+    }
+
+    /**
+     * 听系统声音: records what the phone itself is playing through a
+     * MediaProjection's AudioPlaybackCapture, Android's counterpart of the
+     * desktop's WASAPI loopback. The caller has the projection consent and a
+     * foreground service of type mediaProjection (Android 14 requires it).
+     */
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+    suspend fun recognizeCapture(
+        config: AudioPlaybackCaptureConfiguration,
+        seconds: Int = 15,
+        onLevel: (Float) -> Unit = {},
+    ): List<RecognitionMatch> = withContext(Dispatchers.IO) {
+        val (pcm, rate) = recordCapture(config, seconds, onLevel)
+        return@withContext recognizePcm(pcm, rate)
+    }
+
+    @androidx.annotation.RequiresApi(Build.VERSION_CODES.Q)
+    private fun recordCapture(
+        config: AudioPlaybackCaptureConfiguration,
+        seconds: Int,
+        onLevel: (Float) -> Unit,
+    ): Pair<FloatArray, Int> {
+        for (rate in intArrayOf(48000, 44100)) {
+            val minBuf = AudioRecord.getMinBufferSize(
+                rate,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+            )
+            if (minBuf <= 0) continue
+            val format = AudioFormat.Builder()
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .setSampleRate(rate)
+                .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                .build()
+            val recorder = try {
+                AudioRecord.Builder()
+                    .setAudioFormat(format)
+                    .setBufferSizeInBytes(maxOf(minBuf * 2, 16 * 1024))
+                    .setAudioPlaybackCaptureConfig(config)
+                    .build()
+            } catch (e: SecurityException) {
+                throw RecognitionException("没有录音权限")
+            } catch (_: Exception) {
+                continue
+            }
+            if (recorder.state != AudioRecord.STATE_INITIALIZED) {
+                recorder.release()
+                continue
+            }
+            val total = seconds * rate
+            val pcm = FloatArray(total)
+            val buf = ShortArray(4096)
+            var n = 0
+            try {
+                recorder.startRecording()
+                var emptyReads = 0
+                while (n < total) {
+                    val read = recorder.read(buf, 0, buf.size)
+                    if (read < 0) break
+                    if (read == 0) {
+                        if (++emptyReads > 200) break
+                        continue
+                    }
+                    emptyReads = 0
+                    var peak = 0f
+                    for (i in 0 until read) {
+                        val v = buf[i] / 32768f
+                        if (kotlin.math.abs(v) > peak) peak = kotlin.math.abs(v)
+                        if (n < total) pcm[n++] = v
+                    }
+                    onLevel(peak.coerceIn(0f, 1f))
+                }
+            } finally {
+                runCatching { recorder.stop() }
+                recorder.release()
+            }
+            return pcm.copyOf(n) to rate
+        }
+        throw RecognitionException("无法采集系统声音")
     }
 
     private fun record(seconds: Int, onLevel: (Float) -> Unit): Pair<FloatArray, Int> {
