@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.RemoveCircleOutline
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +55,7 @@ fun SongMenuSheet(
     track: Track,
     playlistId: Long? = null,
     onComments: ((Track) -> Unit)? = null,
+    onWiki: ((Track) -> Unit)? = null,
     onRemoved: () -> Unit = {},
     onDismiss: () -> Unit,
 ) {
@@ -140,6 +142,12 @@ fun SongMenuSheet(
                 MenuRow(icon = Icons.AutoMirrored.Filled.Comment, label = "评论") {
                     onDismiss()
                     onComments(track)
+                }
+            }
+            if (onWiki != null) {
+                MenuRow(icon = Icons.Filled.MenuBook, label = "歌曲百科") {
+                    onDismiss()
+                    onWiki(track)
                 }
             }
             if (track.localPath.isEmpty()) {

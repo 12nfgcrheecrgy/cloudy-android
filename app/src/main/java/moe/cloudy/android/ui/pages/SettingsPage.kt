@@ -154,7 +154,7 @@ private val DesktopLyricStyles = listOf(
 private enum class SettingsPage { HOME, PLAYBACK, SOUND, APPEARANCE, LYRICS, HOME_MODULES, DOWNLOAD, ABOUT }
 
 @Composable
-fun SettingsPage(app: CloudyApp, onBack: () -> Unit) {
+fun SettingsPage(app: CloudyApp, onBack: () -> Unit, onOpenThanks: () -> Unit = {}) {
     val settings = app.settings
     val current by settings.settings.collectAsStateWithLifecycle(initialValue = Settings())
     val scope = rememberCoroutineScope()
@@ -217,7 +217,7 @@ fun SettingsPage(app: CloudyApp, onBack: () -> Unit) {
         }
         SettingsPage.ABOUT -> KitPage("关于", onBack = goHome) { padding ->
             SettingsColumn(Modifier.padding(padding)) {
-                AboutSettings(app, current, settings, scope, context)
+                AboutSettings(app, current, settings, scope, context, onOpenThanks)
             }
         }
     }
@@ -531,7 +531,14 @@ private fun AppearanceSettings(
         ChoiceControl(
             value = AppIconChoices.firstOrNull { it.first == current.appIcon }?.second ?: "云 C",
             options = AppIconChoices.map { it.second },
-            onChoose = { i -> scope.launch { settings.setAppIcon(AppIconChoices[i].first) } },
+            onChoose = { i ->
+                val id = AppIconChoices[i].first
+                if (id == "custom") {
+                    Toast.makeText(context, "Android 启动器不支持任意图片图标，已保留当前图标", Toast.LENGTH_LONG).show()
+                } else {
+                    scope.launch { settings.setAppIcon(id) }
+                }
+            },
         )
     }
     SettingRow("中文") { FontChoice(current.fontZh, settings, scope, settings::setFontZh) }
@@ -737,6 +744,7 @@ private fun AboutSettings(
     settings: moe.cloudy.android.data.store.SettingsRepository,
     scope: kotlinx.coroutines.CoroutineScope,
     context: Context,
+    onOpenThanks: () -> Unit,
 ) {
     val version = remember {
         runCatching {
@@ -820,11 +828,7 @@ private fun AboutSettings(
         }
     }
     SettingRow("感谢", "感谢支持 Cloudy 的朋友们") {
-        ActionControl("查看") {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/nya-owo/cloudy#致谢"))
-            runCatching { context.startActivity(intent) }
-                .onFailure { Toast.makeText(context, "没有可用的浏览器", Toast.LENGTH_SHORT).show() }
-        }
+        ActionControl("查看") { onOpenThanks() }
     }
 
     if (repoDialog) {

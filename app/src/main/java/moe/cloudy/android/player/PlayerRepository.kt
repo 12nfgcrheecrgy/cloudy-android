@@ -86,6 +86,9 @@ class PlayerRepository(
     private var normalizeGain = 1f
     private var trackGainDb = 0.0
     private var chorusGen = 0
+    /** Where a downloaded copy of a track may be; set by the app container. */
+    @Volatile
+    var localLookup: ((Track) -> String?)? = null
     private var listenEventId: Long? = null
     private var listenAccountId = 0L
     private var listenBasePos = 0L
@@ -224,13 +227,16 @@ class PlayerRepository(
                 _state.update { it.copy(loading = false, error = "播放服务未就绪") }
                 return@launch
             }
-            val item: MediaItem = if (track.localPath.isNotEmpty()) {
+            val playedLocal = track.localPath.ifEmpty {
+                if (userSettings.preferLocal) localLookup?.invoke(track).orEmpty() else ""
+            }
+            val item: MediaItem = if (playedLocal.isNotEmpty()) {
                 if (gen != playGen) return@launch
                 trackGainDb = 0.0
                 recomputeGain()
                 MediaItem.Builder()
                     .setMediaId("local:${track.id}")
-                    .setUri(android.net.Uri.fromFile(java.io.File(track.localPath)))
+                    .setUri(android.net.Uri.fromFile(java.io.File(playedLocal)))
                     .setMediaMetadata(
                         MediaMetadata.Builder()
                             .setTitle(track.name)

@@ -37,7 +37,11 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             val settings by app.settings.settings.collectAsStateWithLifecycle(initialValue = Settings())
-            CloudyTheme(settings = settings) {
+            val playerState by app.player.state.collectAsStateWithLifecycle()
+            val coverColors = moe.cloudy.android.ui.components.rememberCoverColors(
+                playerState.track?.album?.picUrl.orEmpty(),
+            )
+            CloudyTheme(settings = settings, coverAccent = coverColors?.main) {
                 CloudyNavHost(app = app)
             }
         }

@@ -31,10 +31,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlinx.coroutines.launch
 import moe.cloudy.android.data.netease.CloudDrive
 import moe.cloudy.android.data.netease.CloudSong
 import moe.cloudy.android.data.netease.NeteaseClient
+import moe.cloudy.android.data.netease.cloudUpload
 import moe.cloudy.android.player.PlayerRepository
 import moe.cloudy.android.ui.components.TrackRow
 
@@ -51,7 +58,42 @@ fun CloudPage(
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var deleting by remember { mutableStateOf<CloudSong?>(null) }
+    var uploading by remember { mutableStateOf(false) }
+    var uploadProgress by remember { mutableStateOf(0f) }
+    var uploadName by remember { mutableStateOf("") }
+    var uploadError by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val pickUpload = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            uploading = true
+            uploadProgress = 0f
+            uploadName = ""
+            uploadError = null
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val name = contentName(context, uri) ?: "upload-audio"
+                    val temp = File(context.cacheDir, "cloud-upload-" + System.currentTimeMillis() + "-" + name)
+                    context.contentResolver.openInputStream(uri)?.use { input ->
+                        temp.outputStream().use { out -> input.copyTo(out) }
+                    } ?: error("打不开文件")
+                    val title = temp.nameWithoutExtension.substringAfter("-", temp.nameWithoutExtension)
+                    uploadName = title
+                    netease.cloudUpload(temp, title = title, artist = "", album = "") { p ->
+                        uploadProgress = p
+                    }.also { temp.delete() }
+                }
+            }
+            result.onFailure { uploadError = it.message ?: "上传失败" }
+            uploading = false
+            scope.launch {
+                runCatching { netease.cloudSongs() }
+                    .onSuccess { drive = it }
+                    .onFailure { error = it.message }
+            }
+        }
+    }
 
     fun reload() {
         loading = true
@@ -75,6 +117,11 @@ fun CloudPage(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
+                actions = {
+                    TextButton(enabled = !uploading, onClick = { pickUpload.launch("audio/*") }) {
+                        Text(if (uploading) "上传中…" else "上传")
+                    }
+                },
             )
         },
     ) { padding ->
@@ -96,6 +143,20 @@ fun CloudPage(
                                     progress = { (d.usedBytes.toFloat() / d.maxBytes).coerceIn(0f, 1f) },
                                     modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                                 )
+                            }
+                            if (uploading) {
+                                Text(
+                                    "正在上传 ${uploadName.ifEmpty { "…" }} ${(uploadProgress * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.padding(top = 8.dp),
+                                )
+                                LinearProgressIndicator(
+                                    progress = { uploadProgress.coerceIn(0f, 1f) },
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                )
+                            }
+                            uploadError?.let {
+                                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -145,4 +206,18 @@ fun formatBytes(bytes: Long): String {
     if (bytes <= 0) return "0 MB"
     val gb = bytes / 1024.0 / 1024.0 / 1024.0
     return if (gb >= 1) "%.1f GB".format(gb) else "%.0f MB".format(bytes / 1024.0 / 1024.0)
+}
+
+private fun contentName(context: android.content.Context, uri: android.net.Uri): String? {
+    return runCatching {
+        context.contentResolver.query(
+            uri,
+            arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),
+            null,
+            null,
+            null,
+        )?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        }
+    }.getOrNull()
 }

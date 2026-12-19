@@ -16,6 +16,7 @@ import moe.cloudy.android.data.local.LocalLibrary
 import moe.cloudy.android.data.listen.ListenLogRepository
 import moe.cloudy.android.data.store.ResumeRepository
 import moe.cloudy.android.data.store.AppDatabase
+import moe.cloudy.android.data.store.Settings
 import moe.cloudy.android.data.netease.AccountRepository
 import moe.cloudy.android.data.netease.LikeRepository
 import moe.cloudy.android.data.netease.NeteaseClient
@@ -62,6 +63,9 @@ class CloudyApp : Application() {
         private set
     lateinit var updates: UpdateRepository
         private set
+    private var appliedIcon: String? = null
+    @Volatile
+    private var latestSettings: Settings = Settings()
 
     override fun onCreate() {
         super.onCreate()
@@ -83,7 +87,21 @@ class CloudyApp : Application() {
         player.connect()
         resume = ResumeRepository(this, player)
         localLibrary = LocalLibrary(this)
-        download = DownloadRepository(this, netease) { player.state.value.level }
+        download = DownloadRepository(
+            this,
+            netease,
+            { player.state.value.level },
+            { latestSettings.downloadLevel },
+            { latestSettings.downloadFolder },
+            { latestSettings.downloadName },
+        )
+        player.localLookup = { track ->
+            download.downloaded.value.firstOrNull {
+                it.track.id == track.id ||
+                    (it.track.name == track.name && it.track.artistNames == track.artistNames &&
+                        kotlin.math.abs(it.track.duration - track.duration) < 1500)
+            }?.path
+        }
         recognizer = Recognizer(this)
         sleepTimer = SleepTimer(scope) { player.pause() }
         together = TogetherRepository(netease, player, { account.profile.value?.userId ?: 0L }, scope)
@@ -94,6 +112,11 @@ class CloudyApp : Application() {
         }
         scope.launch {
             settings.settings.collect { s ->
+                latestSettings = s
+                if (s.appIcon != appliedIcon) {
+                    appliedIcon = s.appIcon
+                    runCatching { AppIcon.apply(this@CloudyApp, s.appIcon) }
+                }
                 AudioEngine.configure(s)
                 player.applySettings(s)
             }

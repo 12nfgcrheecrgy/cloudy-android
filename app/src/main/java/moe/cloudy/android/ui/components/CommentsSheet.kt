@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -295,14 +296,18 @@ private fun CommentRow(comment: Comment, onLike: () -> Unit) {
             }
             val replied = comment.beReplied.firstOrNull()
             if (replied != null && replied.content.isNotEmpty()) {
-                Text(
-                    "回复：" + replied.content,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                )
+                SelectionContainer {
+                    Text(
+                        "回复：" + replied.content,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                    )
+                }
             }
-            Text(comment.content, style = MaterialTheme.typography.bodyMedium)
+            SelectionContainer {
+                Text(comment.content, style = MaterialTheme.typography.bodyMedium)
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     if (comment.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,

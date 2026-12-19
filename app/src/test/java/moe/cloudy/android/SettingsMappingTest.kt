@@ -27,11 +27,24 @@ class SettingsMappingTest {
     @Test
     fun homeOrderKeepsSavedOrderAndAppendsNewModules() {
         assertEquals(DefaultHomeOrder, homeOrderFrom(null))
-        assertEquals(listOf("recent", "featured", "daily"), homeOrderFrom("recent,featured,daily"))
+        assertEquals(
+            listOf("recent", "featured", "daily") + DefaultHomeOrder.filter {
+                it !in setOf("recent", "featured", "daily")
+            },
+            homeOrderFrom("recent,featured,daily"),
+        )
         // A module added since the order was saved shows after the known ones,
         // and a name it does not know is dropped.
-        assertEquals(listOf("recent", "daily", "featured"), homeOrderFrom("recent,unknown,daily"))
-        assertEquals(listOf("recent", "daily", "featured"), homeOrderFrom("recent,daily,featured"))
+        assertEquals(
+            listOf("recent", "daily") + DefaultHomeOrder.filter { it !in setOf("recent", "daily") },
+            homeOrderFrom("recent,unknown,daily"),
+        )
+        assertEquals(
+            listOf("recent", "daily", "featured") + DefaultHomeOrder.filter {
+                it !in setOf("recent", "daily", "featured")
+            },
+            homeOrderFrom("recent,daily,featured"),
+        )
     }
 
     @Test

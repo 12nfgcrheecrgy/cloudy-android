@@ -46,6 +46,9 @@ class DownloadRepository(
     private val context: Context,
     private val netease: NeteaseClient,
     private val level: () -> String = { "exhigh" },
+    private val downloadLevel: () -> String = level,
+    private val folder: () -> String = { "Cloudy" },
+    private val nameTemplate: () -> String = { "{artist} - {title}" },
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -104,7 +107,8 @@ class DownloadRepository(
     private fun downloadOne(track: Track) {
         _active.update { it + (track.id to (it[track.id]?.copy(phase = DownloadStatus.Phase.DOWNLOADING) ?: DownloadStatus(DownloadStatus.Phase.DOWNLOADING, track = track))) }
         try {
-            val stream = runBlockingCall { netease.songURL(track.id, level()) }
+            val quality = downloadLevel().ifBlank { level() }
+            val stream = runBlockingCall { netease.songURL(track.id, quality) }
             val dir = downloadDir()
             if (!dir.exists() && !dir.mkdirs()) throw java.io.IOException("无法创建下载目录")
             val ext = when (stream.type) {
@@ -112,7 +116,16 @@ class DownloadRepository(
                 "wav" -> "wav"
                 else -> "mp3"
             }
-            val file = uniqueFile(dir, safeName("${track.artistNames} - ${track.name}") + ".$ext")
+            val template = nameTemplate().trim().ifEmpty { "{artist} - {title}" }
+            val named = template
+                .replace("{artist}", track.artistNames)
+                .replace("{title}", track.name)
+                .replace("{album}", track.album.name)
+                .replace("{track}", track.no.toString())
+                .replace(Regex("""\s+-\s+$"""), "")
+                .trim()
+                .ifBlank { "${track.artistNames} - ${track.name}" }
+            val file = uniqueFile(dir, safeName(named) + ".$ext")
             downloadTo(stream.url, file, track.id)
             // Lyrics and cover live beside the song, as the desktop writes them.
             runCatching {
@@ -180,7 +193,10 @@ class DownloadRepository(
     }
 
     private fun downloadDir(): File =
-        File(context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: File(context.filesDir, "music"), "Cloudy")
+        File(
+            context.getExternalFilesDir(Environment.DIRECTORY_MUSIC) ?: File(context.filesDir, "music"),
+            safeName(folder().trim().ifEmpty { "Cloudy" }),
+        )
 
     private fun sidecar(file: File, ext: String): File =
         File(file.parentFile, file.nameWithoutExtension + "." + ext)

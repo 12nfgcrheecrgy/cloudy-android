@@ -54,6 +54,7 @@ fun AlbumScreen(
     albumId: Long,
     onBack: () -> Unit,
     onOpenPlayer: () -> Unit,
+    onOpenWiki: (Long) -> Unit = {},
 ) {
     var album by remember { mutableStateOf<AlbumProfile?>(null) }
     var songs by remember { mutableStateOf<List<Track>>(emptyList()) }
@@ -147,6 +148,7 @@ fun AlbumScreen(
                 app = app,
                 track = track,
                 onComments = { t -> commentFor = songThread(t.id) to t.name },
+                onWiki = { t -> onOpenWiki(t.id) },
                 onDismiss = { menuTrack = null },
             )
         }

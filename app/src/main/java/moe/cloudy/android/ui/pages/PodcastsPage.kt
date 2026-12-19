@@ -21,11 +21,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,6 +38,9 @@ import coil.compose.AsyncImage
 import moe.cloudy.android.ui.components.sizedCover
 import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.netease.Podcast
+import moe.cloudy.android.data.netease.subscribePodcast
+import moe.cloudy.android.data.netease.subscribedPodcasts
+import kotlinx.coroutines.launch
 
 /** 播客：热门电台列表。 */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -46,6 +51,7 @@ fun PodcastsPage(
     onOpenPodcast: (Long) -> Unit,
 ) {
     var podcasts by remember { mutableStateOf<List<Podcast>>(emptyList()) }
+    var subscribed by remember { mutableStateOf<List<Podcast>>(emptyList()) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
 
@@ -53,6 +59,7 @@ fun PodcastsPage(
         runCatching { netease.hotPodcasts(50) }
             .onSuccess { podcasts = it.first }
             .onFailure { error = it.message }
+        subscribed = runCatching { netease.subscribedPodcasts() }.getOrDefault(emptyList())
         loading = false
     }
 
@@ -76,6 +83,49 @@ fun PodcastsPage(
                 color = MaterialTheme.colorScheme.error,
             )
             else -> LazyColumn(modifier = Modifier.fillMaxSize().padding(padding)) {
+                if (subscribed.isNotEmpty()) {
+                    item {
+                        Text(
+                            "我的订阅",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                    items(subscribed, key = { "sub_${it.id}" }) { pod ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().clickable { onOpenPodcast(pod.id) }
+                                .padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AsyncImage(
+                                model = pod.picUrl.takeIf { it.isNotEmpty() }?.let { sizedCover(it, 120) },
+                                contentDescription = null,
+                                modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)),
+                                contentScale = ContentScale.Crop,
+                            )
+                            Column(modifier = Modifier.padding(start = 12.dp)) {
+                                Text(pod.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1)
+                                if (pod.lastProgram.isNotEmpty()) {
+                                    Text(
+                                        "最新：${pod.lastProgram}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    item {
+                        Text(
+                            "热门播客",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                }
                 items(podcasts, key = { it.id }) { pod ->
                     Row(
                         modifier = Modifier
@@ -128,6 +178,9 @@ fun PodcastDetailPage(
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var commentsOpen by remember { mutableStateOf(false) }
+    var subscribed by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val netease = app.netease
     val player = app.player
 
@@ -138,6 +191,7 @@ fun PodcastDetailPage(
             pod to eps
         }.onSuccess { (pod, eps) ->
             podcast = pod
+            subscribed = pod.subed
             programs = eps.first
             more = eps.second
         }.onFailure { error = it.message }
@@ -151,6 +205,22 @@ fun PodcastDetailPage(
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+                actions = {
+                    if (podcast != null) {
+                        TextButton(enabled = !busy, onClick = {
+                            busy = true
+                            scope.launch {
+                                runCatching { netease.subscribePodcast(podcastId, !subscribed) }
+                                    .onSuccess {
+                                        subscribed = !subscribed
+                                        podcast = podcast?.copy(subed = subscribed)
+                                    }
+                                    .onFailure { error = it.message ?: "订阅失败" }
+                                busy = false
+                            }
+                        }) { Text(if (subscribed) "已订阅" else "订阅") }
                     }
                 },
             )

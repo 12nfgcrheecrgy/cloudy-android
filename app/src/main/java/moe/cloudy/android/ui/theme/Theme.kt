@@ -13,13 +13,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import moe.cloudy.android.data.store.Settings
 
 /** The desktop's warm paper and deep night, its corners and its type. */
-private fun lightScheme(accent: Color) = lightColorScheme(
+private fun lightScheme(accent: Color, surfaceAlpha: Float = 1f) = lightColorScheme(
     primary = accent,
     onPrimary = Color.White,
     primaryContainer = accent.copy(alpha = 0.14f),
@@ -30,15 +31,15 @@ private fun lightScheme(accent: Color) = lightColorScheme(
     onSecondaryContainer = Color(0xFF4A3A26),
     background = Color(0xFFF3F1EC),
     onBackground = Color(0xFF2A2620),
-    surface = Color(0xFFFAF9F5),
+    surface = Color(0xFFFAF9F5).copy(alpha = surfaceAlpha),
     onSurface = Color(0xFF2A2620),
-    surfaceVariant = Color(0xFFE8E3D9),
+    surfaceVariant = Color(0xFFE8E3D9).copy(alpha = surfaceAlpha),
     onSurfaceVariant = Color(0xFF6E675B),
     outline = Color(0xFFC8C2B6),
     outlineVariant = Color(0xFFDDD8CD),
 )
 
-private fun darkScheme(accent: Color) = darkColorScheme(
+private fun darkScheme(accent: Color, surfaceAlpha: Float = 1f) = darkColorScheme(
     primary = accent,
     onPrimary = Color.White,
     primaryContainer = accent.copy(alpha = 0.22f),
@@ -49,9 +50,9 @@ private fun darkScheme(accent: Color) = darkColorScheme(
     onSecondaryContainer = Color(0xFFE8DCC8),
     background = Color(0xFF121114),
     onBackground = Color(0xFFEDEAE3),
-    surface = Color(0xFF19181C),
+    surface = Color(0xFF19181C).copy(alpha = surfaceAlpha),
     onSurface = Color(0xFFEDEAE3),
-    surfaceVariant = Color(0xFF2A2830),
+    surfaceVariant = Color(0xFF2A2830).copy(alpha = surfaceAlpha),
     onSurfaceVariant = Color(0xFFA8A499),
     outline = Color(0xFF4A4750),
     outlineVariant = Color(0xFF35333B),
@@ -82,8 +83,26 @@ private val CloudyTypography = Typography(
     labelSmall = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium),
 )
 
+private fun typographyWith(family: FontFamily): Typography = Typography(
+    displayLarge = CloudyTypography.displayLarge.copy(fontFamily = family),
+    displayMedium = CloudyTypography.displayMedium.copy(fontFamily = family),
+    displaySmall = CloudyTypography.displaySmall.copy(fontFamily = family),
+    headlineLarge = CloudyTypography.headlineLarge.copy(fontFamily = family),
+    headlineMedium = CloudyTypography.headlineMedium.copy(fontFamily = family),
+    headlineSmall = CloudyTypography.headlineSmall.copy(fontFamily = family),
+    titleLarge = CloudyTypography.titleLarge.copy(fontFamily = family),
+    titleMedium = CloudyTypography.titleMedium.copy(fontFamily = family),
+    titleSmall = CloudyTypography.titleSmall.copy(fontFamily = family),
+    bodyLarge = CloudyTypography.bodyLarge.copy(fontFamily = family),
+    bodyMedium = CloudyTypography.bodyMedium.copy(fontFamily = family),
+    bodySmall = CloudyTypography.bodySmall.copy(fontFamily = family),
+    labelLarge = CloudyTypography.labelLarge.copy(fontFamily = family),
+    labelMedium = CloudyTypography.labelMedium.copy(fontFamily = family),
+    labelSmall = CloudyTypography.labelSmall.copy(fontFamily = family),
+)
+
 @Composable
-fun CloudyTheme(settings: Settings, content: @Composable () -> Unit) {
+fun CloudyTheme(settings: Settings, coverAccent: Color? = null, content: @Composable () -> Unit) {
     val dark = when (settings.appearance) {
         Appearance.LIGHT -> false
         Appearance.DARK -> true
@@ -93,13 +112,21 @@ fun CloudyTheme(settings: Settings, content: @Composable () -> Unit) {
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     // System colors are Android 12's; before it, the system choice keeps Cloudy's red.
     val fixedAccent = if (settings.accent == Accent.SYSTEM) Accent.CLOUDY else settings.accent
+    val accentForScheme = if (settings.colorFollowCover && coverAccent != null) coverAccent else Color(fixedAccent.color)
     val scheme = when {
         dynamic && dark -> dynamicDarkColorScheme(LocalContext.current)
         dynamic -> dynamicLightColorScheme(LocalContext.current)
-        else -> schemeFor(fixedAccent, dark)
+        else -> schemeFor(accentForScheme, dark, settings.material)
     }
-    MaterialTheme(colorScheme = scheme, shapes = CloudyShapes, typography = CloudyTypography, content = content)
+    val family = when (settings.fontZh) {
+        "serif" -> FontFamily.Serif
+        "monospace" -> FontFamily.Monospace
+        else -> FontFamily.Default
+    }
+    MaterialTheme(colorScheme = scheme, shapes = CloudyShapes, typography = typographyWith(family), content = content)
 }
 
-private fun schemeFor(accent: Accent, dark: Boolean) =
-    if (dark) darkScheme(Color(accent.color)) else lightScheme(Color(accent.color))
+private fun schemeFor(accent: Color, dark: Boolean, material: String): androidx.compose.material3.ColorScheme {
+    val alpha = if (material == "solid") 1f else 0.86f
+    return if (dark) darkScheme(accent, alpha) else lightScheme(accent, alpha)
+}

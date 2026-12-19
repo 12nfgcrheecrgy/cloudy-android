@@ -60,6 +60,7 @@ fun PlaylistDetailScreen(
     playlistId: Long,
     onBack: () -> Unit,
     onOpenPlayer: () -> Unit,
+    onOpenWiki: (Long) -> Unit = {},
 ) {
     var playlist by remember { mutableStateOf<Playlist?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -288,6 +289,7 @@ fun PlaylistDetailScreen(
                 track = track,
                 playlistId = playlistId,
                 onComments = { track -> commentFor = songThread(track.id) to track.name },
+                onWiki = { track -> onOpenWiki(track.id) },
                 onRemoved = {
                     playlist = playlist?.let { pl ->
                         pl.copy(

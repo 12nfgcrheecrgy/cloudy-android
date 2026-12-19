@@ -32,6 +32,17 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
+import java.io.File
+import java.security.MessageDigest
+import kotlinx.coroutines.delay
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody
+import okhttp3.RequestBody.Companion.toRequestBody
+import okio.BufferedSink
+import okio.Buffer
+import okio.source
 
 // ---- style daily ----
 
@@ -928,4 +939,164 @@ private fun JsonElement.requireOk(path: String, allowZero: Boolean = false) {
     if (code == 200 || (allowZero && code == 0)) return
     val msg = o["message"]?.jsonPrimitive?.contentOrNull ?: o["msg"]?.jsonPrimitive?.contentOrNull ?: ""
     throw NeteaseException("netease: $path: code $code $msg", code, msg = msg)
+}
+
+// ---- cloud drive upload ----
+
+private const val CLOUD_BUCKET = "jd-musicrep-privatecloud-audio-public"
+private const val CLOUD_BITRATE = "999000"
+private val cloudHttp: OkHttpClient by lazy { OkHttpClient() }
+
+private class ProgressFileBody(private val file: File, private val progress: (Long, Long) -> Unit) : RequestBody() {
+    override fun contentType() = "audio/mpeg".toMediaType()
+    override fun contentLength(): Long = file.length()
+    override fun writeTo(sink: BufferedSink) {
+        val total = file.length()
+        val source = file.source()
+        val buf = Buffer()
+        var sent = 0L
+        while (true) {
+            val n = source.read(buf, 64 * 1024)
+            if (n < 0) break
+            sink.write(buf, n)
+            sent += n
+            progress(sent, total)
+        }
+        source.close()
+    }
+}
+
+private fun md5Hex(file: File): String {
+    val md = MessageDigest.getInstance("MD5")
+    file.inputStream().use { input ->
+        val buf = ByteArray(64 * 1024)
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            md.update(buf, 0, n)
+        }
+    }
+    return md.digest().joinToString("") { "%02x".format(it) }
+}
+
+private fun cloudUploadName(file: File): String {
+    val base = file.nameWithoutExtension
+    val name = base.filterNot { it.isWhitespace() }.replace(".", "_")
+    return name.ifEmpty { "song" }
+}
+
+private fun nosKey(key: String): String {
+    val parts = key.split("/")
+    fun esc(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+    return if (parts.size < 2) esc(parts[0]) else esc(parts[0]) + "%2F" + parts.drop(1).joinToString("/") { esc(it) }
+}
+
+/**
+ * Uploads a file to the listener's cloud drive as NetEase's own clients do:
+ * check by MD5, ask an NOS token, send the file, describe the song and
+ * publish it. Returns the cloud song's id.
+ */
+suspend fun NeteaseClient.cloudUpload(
+    file: File,
+    title: String,
+    artist: String,
+    album: String,
+    onProgress: (Float) -> Unit = {},
+): Long {
+    if (!file.exists() || file.length() == 0L) throw NeteaseException("文件是空的")
+    val sum = md5Hex(file)
+    val size = file.length()
+    val ext = file.extension.lowercase()
+    val check = eapiPost("/api/cloud/upload/check", buildJsonObject {
+        put("bitrate", CLOUD_BITRATE)
+        put("ext", "")
+        put("length", size)
+        put("md5", sum)
+        put("songId", "0")
+        put("version", 1)
+    })
+    check.requireOk("/api/cloud/upload/check")
+    val needUpload = check.jsonObject["needUpload"]?.jsonPrimitive?.booleanOrNull ?: false
+    val oldSongId = check.jsonObject["songId"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    val alloc = eapiPost("/api/nos/token/alloc", buildJsonObject {
+        put("bucket", CLOUD_BUCKET)
+        put("ext", ext)
+        put("filename", cloudUploadName(file))
+        put("local", false)
+        put("nos_product", 3)
+        put("type", "audio")
+        put("md5", sum)
+    })
+    alloc.requireOk("/api/nos/token/alloc")
+    val result = alloc.jsonObject["result"]?.jsonObject
+    val objectKey = result?.get("objectKey")?.jsonPrimitive?.contentOrNull.orEmpty()
+    val token = result?.get("token")?.jsonPrimitive?.contentOrNull.orEmpty()
+    val resourceId = result?.get("resourceId")?.jsonPrimitive?.longOrNull ?: 0
+    if (needUpload) {
+        val lbsReq = Request.Builder()
+            .url("https://wanproxy.127.net/lbs?version=1.0&bucketname=$CLOUD_BUCKET")
+            .build()
+        val hosts = cloudHttp.newCall(lbsReq).execute().use { res ->
+            val parsed = runCatching { json.parseToJsonElement(res.body?.string().orEmpty()) }.getOrNull()
+            parsed?.jsonObject?.get("upload")?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+        }
+        val host = hosts.firstOrNull() ?: throw NeteaseException("云盘上传：没有可用的上传主机")
+        val url = host.trimEnd('/') + "/" + CLOUD_BUCKET + "/" + nosKey(objectKey) + "?offset=0&complete=true&version=1.0"
+        val body = ProgressFileBody(file) { sent, total -> onProgress(if (total > 0) sent.toFloat() / total else 1f) }
+        val req = Request.Builder()
+            .url(url)
+            .header("x-nos-token", token)
+            .header("Content-MD5", sum)
+            .header("Content-Type", "audio/mpeg")
+            .post(body)
+            .build()
+        val ok = cloudHttp.newCall(req).execute().use { res ->
+            if (!res.isSuccessful) throw NeteaseException("云盘上传：HTTP ${res.code}")
+            true
+        }
+        if (!ok) throw NeteaseException("云盘上传失败")
+    } else {
+        onProgress(1f)
+    }
+    val songTitle = title.ifEmpty { cloudUploadName(file) }
+    val songArtist = artist.ifEmpty { "未知艺术家" }
+    val songAlbum = album.ifEmpty { "未知专辑" }
+    var songId = ""
+    var lastError: Exception? = null
+    for (tryIndex in 0 until 4) {
+        val info = try {
+            eapiPost("/api/upload/cloud/info/v2", buildJsonObject {
+                put("md5", sum)
+                put("songid", oldSongId)
+                put("filename", file.name)
+                put("song", songTitle)
+                put("album", songAlbum)
+                put("artist", songArtist)
+                put("bitrate", CLOUD_BITRATE)
+                put("resourceId", resourceId)
+            })
+        } catch (e: Exception) {
+            lastError = e as? Exception ?: Exception(e)
+            delay(1500)
+            continue
+        }
+        val code = info.jsonObject["code"]?.jsonPrimitive?.intOrNull ?: 0
+        songId = info.jsonObject["songId"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        if (code == 200) {
+            lastError = null
+            break
+        }
+        lastError = NeteaseException("云盘上传：信息保存失败（$code）")
+        if (code != 409) break
+        delay(2000)
+    }
+    if (lastError != null) throw lastError!!
+    if (songId.isEmpty()) throw NeteaseException("云盘上传：没有拿到歌曲 ID")
+    val pub = eapiPost("/api/cloud/pub/v2", buildJsonObject { put("songid", songId) })
+    val pubCode = pub.jsonObject["code"]?.jsonPrimitive?.intOrNull ?: 0
+    if (pubCode != 200 && pubCode != 201) {
+        throw NeteaseException("云盘上传：发布失败（$pubCode）")
+    }
+    onProgress(1f)
+    return songId.toLongOrNull() ?: 0L
 }

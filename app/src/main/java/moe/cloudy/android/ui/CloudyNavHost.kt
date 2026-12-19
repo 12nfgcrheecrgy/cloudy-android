@@ -69,6 +69,7 @@ import moe.cloudy.android.ui.pages.WikiPage
 import moe.cloudy.android.ui.pages.MessagesPage
 import moe.cloudy.android.ui.pages.ChatPage
 import moe.cloudy.android.ui.pages.TogetherPage
+import moe.cloudy.android.ui.pages.ThanksPage
 import moe.cloudy.android.ui.pages.ArtistScreen
 import moe.cloudy.android.ui.pages.DiscoveryPage
 import moe.cloudy.android.ui.pages.HomePage
@@ -111,6 +112,7 @@ const val ROUTE_WIKI = "wiki/{id}"
 const val ROUTE_MESSAGES = "messages"
 const val ROUTE_CHAT = "chat/{userId}"
 const val ROUTE_TOGETHER = "together"
+const val ROUTE_THANKS = "thanks"
 
 fun playlistRoute(id: Long): String = "playlist/$id"
 fun albumRoute(id: Long): String = "album/$id"
@@ -219,6 +221,7 @@ fun CloudyNavHost(app: CloudyApp) {
                 SettingsPage(
                     app = app,
                     onBack = { navController.popBackStack() },
+                    onOpenThanks = { navController.navigate(ROUTE_THANKS) },
                 )
             }
             composable(ROUTE_LOGIN) {
@@ -239,6 +242,7 @@ fun CloudyNavHost(app: CloudyApp) {
                     playlistId = id,
                     onBack = { navController.popBackStack() },
                     onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
+                    onOpenWiki = { id -> navController.navigate("wiki/$id") },
                 )
             }
             composable(
@@ -251,6 +255,7 @@ fun CloudyNavHost(app: CloudyApp) {
                     albumId = id,
                     onBack = { navController.popBackStack() },
                     onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
+                    onOpenWiki = { id -> navController.navigate("wiki/$id") },
                 )
             }
             composable(
@@ -319,8 +324,7 @@ fun CloudyNavHost(app: CloudyApp) {
             }
             composable(ROUTE_RECOGNIZE) {
                 RecognitionPage(
-                    recognizer = app.recognizer,
-                    player = app.player,
+                    app = app,
                     onBack = { navController.popBackStack() },
                     onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
                 )
@@ -423,6 +427,9 @@ fun CloudyNavHost(app: CloudyApp) {
                     onBack = { navController.popBackStack() },
                     onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
                 )
+            }
+            composable(ROUTE_THANKS) {
+                ThanksPage(app = app, onBack = { navController.popBackStack() })
             }
         }
     }
