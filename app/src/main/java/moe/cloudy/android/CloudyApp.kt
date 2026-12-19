@@ -1,6 +1,7 @@
 package moe.cloudy.android
 
 import android.app.Application
+import androidx.room.Room
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -12,7 +13,9 @@ import kotlinx.coroutines.runBlocking
 import moe.cloudy.android.audio.AudioEffects
 import moe.cloudy.android.data.download.DownloadRepository
 import moe.cloudy.android.data.local.LocalLibrary
+import moe.cloudy.android.data.listen.ListenLogRepository
 import moe.cloudy.android.data.store.ResumeRepository
+import moe.cloudy.android.data.store.AppDatabase
 import moe.cloudy.android.data.netease.AccountRepository
 import moe.cloudy.android.data.netease.LikeRepository
 import moe.cloudy.android.data.netease.NeteaseClient
@@ -20,6 +23,7 @@ import moe.cloudy.android.data.store.SettingsRepository
 import moe.cloudy.android.player.PlayerRepository
 import moe.cloudy.android.player.SleepTimer
 import moe.cloudy.android.recognition.Recognizer
+import moe.cloudy.android.diagnostics.CrashLog
 
 /**
  * The app container: everything long-lived is created here and reached
@@ -48,13 +52,19 @@ class CloudyApp : Application() {
         private set
     lateinit var recognizer: Recognizer
         private set
+    lateinit var db: AppDatabase
+        private set
+    lateinit var listenLog: ListenLogRepository
+        private set
 
     override fun onCreate() {
         super.onCreate()
+        CrashLog.install(this)
         settings = SettingsRepository(this)
         netease = NeteaseClient(this)
         account = AccountRepository(netease)
         likes = LikeRepository(netease, account)
+        db = Room.databaseBuilder(this, AppDatabase::class.java, "cloudy.db").build()
         // The stored level is read once for the first state; changes flow to the player.
         val initialLevel = runCatching { runBlocking { settings.settings.first().level } }
             .getOrDefault("exhigh")
@@ -65,6 +75,7 @@ class CloudyApp : Application() {
         download = DownloadRepository(this, netease) { player.state.value.level }
         recognizer = Recognizer(this)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+        listenLog = ListenLogRepository(db, netease, scope)
         sleepTimer = SleepTimer(scope) { player.pause() }
         if (netease.hasSession) account.refresh()
         scope.launch {

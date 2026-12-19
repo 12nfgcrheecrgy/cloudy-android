@@ -212,7 +212,7 @@ class SessionCookieJar(private val store: SessionStore) : CookieJar {
  */
 class NeteaseClient(context: Context) {
 
-    private val json = Json {
+    internal val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
         explicitNulls = false
@@ -221,7 +221,7 @@ class NeteaseClient(context: Context) {
     }
     private val deviceId = DeviceId.get(context)
     private val jar = SessionCookieJar(SessionStore(context))
-    private val http = OkHttpClient.Builder()
+    internal val http = OkHttpClient.Builder()
         .cookieJar(jar)
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
@@ -429,8 +429,9 @@ class NeteaseClient(context: Context) {
             artists = list("artists", ArtistProfile.serializer()),
             playlists = list("playlists", Playlist.serializer()),
             users = list("userprofiles", User.serializer()),
+            podcasts = list("djRadios", Podcast.serializer()),
             total = count("songCount") + count("albumCount") + count("artistCount") +
-                count("playlistCount") + count("userprofileCount"),
+                count("playlistCount") + count("userprofileCount") + count("djRadiosCount"),
         )
     }
 
@@ -689,7 +690,7 @@ class NeteaseClient(context: Context) {
         return songs.map { t -> t.copy(privilege = byId[t.id] ?: t.privilege) }
     }
 
-    private suspend fun withDetailPrivileges(songs: List<Track>): List<Track> {
+    internal suspend fun withDetailPrivileges(songs: List<Track>): List<Track> {
         if (songs.isEmpty()) return songs
         val details = runCatching { songDetails(songs.map { it.id }) }.getOrDefault(emptyList())
         val byId = details.associateBy { it.id }
@@ -974,10 +975,79 @@ class NeteaseClient(context: Context) {
         return b.toString()
     }
 
+    /**
+     * 计入网易云听歌记录: the play logs the macOS client sends to the client
+     * log host. The web player's own weblog is answered 200 but stops
+     * counting after a day; this one is what the desktop uses too.
+     */
+    suspend fun scrobble(id: Long, source: Long, seconds: Int) {
+        if (!jar.hasSession()) throw NeteaseException("netease: scrobble: not signed in")
+        val from = source.coerceAtLeast(0).toString()
+        val base = buildJsonObject {
+            put("id", id.toString())
+            put("type", "song")
+            put("mainsite", "1")
+            put("mainsiteWeb", "1")
+            put("content", "id=$from")
+        }
+        val play = buildJsonObject {
+            base.forEach { (k, v) -> put(k, v) }
+            put("download", 0)
+            put("end", "playend")
+            put("sourceId", from)
+            put("time", seconds.coerceAtLeast(0))
+            put("wifi", 0)
+            put("source", "list")
+        }
+        for ((action, body) in listOf("startplay" to base, "play" to play)) {
+            val logs = buildJsonArray {
+                add(buildJsonObject {
+                    put("action", action)
+                    put("json", body)
+                })
+            }
+            val header = linkedMapOf(
+                "os" to "osx",
+                "appver" to "3.1.10.5100",
+                "osver" to "15.5",
+                "channel" to "netease",
+                "deviceId" to deviceId,
+                "requestId" to "${Instant.now().toEpochMilli()}_${(0..9999).random().toString().padStart(4, '0')}",
+            )
+            for (c in jar.sessionCookies()) {
+                when (c.name) {
+                    "MUSIC_U", "NMTID", "__csrf" -> header[c.name] = c.value
+                }
+            }
+            val full = buildJsonObject {
+                put("logs", logs.toString())
+                put("header", headerJson(header))
+                put("e_r", false)
+            }
+            val params = Eapi.encrypt("/api/feedback/weblog", full.toString())
+            val req = Request.Builder()
+                .url("https://clientlog.music.163.com/eapi/feedback/weblog")
+                .header("Cookie", eapiCookie(header))
+                .header("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) NeteaseMusicDesktop/3.1.10.5100")
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .post(("params=" + URLEncoder.encode(params, "UTF-8")).toRequestBody("application/x-www-form-urlencoded".toMediaType()))
+                .build()
+            val root = withContext(Dispatchers.IO) {
+                plainHttp.newCall(req).execute().use { res ->
+                    parseBody("/api/feedback/weblog", res.body?.string().orEmpty())
+                }
+            }
+            val code = root.jsonObject["code"]?.jsonPrimitive?.intOrNull ?: 0
+            if (code != 200 && code != 0) {
+                throw NeteaseException("netease: scrobble $action: code $code", code)
+            }
+        }
+    }
+
     // ---- questions ----
 
     /** A form POST to the web API, in the listener's session, as the site makes them. */
-    private suspend fun postForm(path: String, form: Map<String, String>): JsonElement {
+    internal suspend fun postForm(path: String, form: Map<String, String>): JsonElement {
         val body = form.entries.joinToString("&") { (k, v) ->
             URLEncoder.encode(k, "UTF-8") + "=" + URLEncoder.encode(v, "UTF-8")
         }
@@ -991,7 +1061,7 @@ class NeteaseClient(context: Context) {
         return parseBody(path, execute(req))
     }
 
-    private suspend fun get(path: String, query: Map<String, String> = emptyMap()): JsonElement {
+    internal suspend fun get(path: String, query: Map<String, String> = emptyMap()): JsonElement {
         val base = (API_BASE + path).toHttpUrl()
         val url = if (query.isEmpty()) base else {
             base.newBuilder().apply { query.forEach { (k, v) -> addQueryParameter(k, v) } }.build()
@@ -1005,7 +1075,7 @@ class NeteaseClient(context: Context) {
         return root
     }
 
-    private suspend fun eapiPost(path: String, data: JsonObject): JsonElement {
+    internal suspend fun eapiPost(path: String, data: JsonObject): JsonElement {
         val header = eapiHeader()
         val full = buildJsonObject {
             data.forEach { (k, v) -> put(k, v) }
@@ -1044,7 +1114,7 @@ class NeteaseClient(context: Context) {
      * listener's session, and decodes the JSON it answers, whichever code
      * that has: the caller reads the refusal's reason.
      */
-    private suspend fun weapiPost(path: String, data: JsonObject): JsonElement {
+    internal suspend fun weapiPost(path: String, data: JsonObject): JsonElement {
         val csrf = jar.sessionCookies().firstOrNull { it.name == "__csrf" }?.value.orEmpty()
         val sealed = Weapi.encrypt(
             buildJsonObject {

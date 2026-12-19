@@ -223,6 +223,9 @@ private fun SearchResults(
             SearchType.USERS -> {
                 // 用户页在 M3 之后
             }
+            SearchType.PODCASTS -> items(result.podcasts) { podcast ->
+                CatalogRow(podcast.name, "${podcast.programCount} 期", podcast.picUrl) { }
+            }
         }
     }
 }
@@ -297,4 +300,5 @@ private fun typeLabel(type: SearchType): String = when (type) {
     SearchType.ARTISTS -> "歌手"
     SearchType.PLAYLISTS -> "歌单"
     SearchType.USERS -> "用户"
+    SearchType.PODCASTS -> "播客"
 }

@@ -68,6 +68,8 @@ data class Track(
     val description: String = "",
     /** Where a downloaded or otherwise local song is; empty for a stream. */
     val localPath: String = "",
+    /** 原唱, where NetEase knows the song this one covers (#484). */
+    @SerialName("originSongSimpleData") val origin: TrackOrigin? = null,
 ) {
     /** Whether the listener can play the whole track, as the desktop Playable. */
     val playable: Boolean
@@ -245,6 +247,7 @@ data class SearchResult(
     val artists: List<ArtistProfile> = emptyList(),
     val playlists: List<Playlist> = emptyList(),
     val users: List<User> = emptyList(),
+    val podcasts: List<Podcast> = emptyList(),
     val total: Int = 0,
 )
 
@@ -255,7 +258,12 @@ enum class SearchType(val code: Int) {
     ARTISTS(100),
     PLAYLISTS(1000),
     USERS(1002),
+    PODCASTS(1009),
 }
+
+/** The song a cover or remix is of, as NetEase names it. */
+@Serializable
+data class TrackOrigin(val songId: Long = 0)
 
 /** A song in the shape older endpoints send, as search suggestions do. */
 @Serializable

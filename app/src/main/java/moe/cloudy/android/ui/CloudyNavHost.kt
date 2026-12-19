@@ -179,8 +179,7 @@ fun CloudyNavHost(app: CloudyApp) {
             }
             composable(ROUTE_SETTINGS) {
                 SettingsPage(
-                    settings = app.settings,
-                    sleepTimer = app.sleepTimer,
+                    app = app,
                     onBack = { navController.popBackStack() },
                 )
             }
