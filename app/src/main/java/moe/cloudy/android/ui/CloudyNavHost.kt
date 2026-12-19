@@ -66,6 +66,7 @@ import moe.cloudy.android.player.PlayerState
 import moe.cloudy.android.ui.pages.AlbumScreen
 import moe.cloudy.android.ui.pages.AnalysisPage
 import moe.cloudy.android.ui.pages.CloudPage
+import moe.cloudy.android.ui.pages.ChartsPage
 import moe.cloudy.android.ui.pages.PodcastDetailPage
 import moe.cloudy.android.ui.pages.PodcastsPage
 import moe.cloudy.android.ui.pages.DownloadsPage
@@ -112,6 +113,7 @@ const val ROUTE_DISCOVERY = "discovery"
 const val ROUTE_SEARCH = "search"
 const val ROUTE_MINE = "mine"
 const val ROUTE_SEARCH_QUERY = "search?q={q}"
+const val ROUTE_CHARTS = "charts"
 const val ROUTE_LOGIN = "login"
 const val ROUTE_PLAYER = "player"
 const val ROUTE_PLAYLIST = "playlist/{id}"
@@ -203,6 +205,12 @@ fun CloudyNavHost(app: CloudyApp) {
                     onOpenRadio = { navController.navigate(ROUTE_RADIO) },
                     onOpenHistory = { navController.navigate(ROUTE_HISTORY) },
                     onOpenListen = { navController.navigate(ROUTE_LISTEN) },
+                )
+            }
+            composable(ROUTE_CHARTS) {
+                ChartsPage(
+                    netease = app.netease,
+                    onOpenPlaylist = { id -> navController.navigate(playlistRoute(id)) },
                 )
             }
             composable(

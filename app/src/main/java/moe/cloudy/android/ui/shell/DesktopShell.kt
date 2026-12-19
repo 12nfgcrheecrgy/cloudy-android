@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Leaderboard
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.LibraryMusic
 import androidx.compose.material.icons.outlined.Person
@@ -62,6 +63,7 @@ import moe.cloudy.android.data.netease.AlbumProfile
 import moe.cloudy.android.data.netease.Playlist
 import moe.cloudy.android.player.PlayMode
 import moe.cloudy.android.ui.ROUTE_CLOUD
+import moe.cloudy.android.ui.ROUTE_CHARTS
 import moe.cloudy.android.ui.ROUTE_DOWNLOADS
 import moe.cloudy.android.ui.ROUTE_HOME
 import moe.cloudy.android.ui.ROUTE_LOCAL
@@ -87,6 +89,7 @@ private data class SidebarEntry(val route: String, val label: String, val icon: 
 private val sidebarEntries = listOf(
     SidebarEntry(ROUTE_HOME, "为你推荐", Icons.Outlined.Home),
     SidebarEntry(ROUTE_RADIO, "私人 FM", Icons.Outlined.Radio),
+    SidebarEntry(ROUTE_CHARTS, "排行榜", Icons.Outlined.Leaderboard),
     SidebarEntry("discovery", "发现", Icons.Outlined.Explore),
     SidebarEntry(ROUTE_PODCASTS, "播客", Icons.Outlined.Podcasts),
     SidebarEntry(ROUTE_DOWNLOADS, "下载歌曲", Icons.Outlined.Download),
