@@ -41,6 +41,7 @@ private val PRESET_BANDS: Map<String, List<Float>> = mapOf(
     "electronic" to listOf(5f, 4f, 1f, 0f, -2f, 2f, 4f, 5f, 4f, 3f),
 )
 
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 object AudioEngine {
     /** The one processor in the player's audio sink chain. */
     val processor = PcmEffectsProcessor()
@@ -50,6 +51,40 @@ object AudioEngine {
 
     fun configure(settings: Settings) {
         processor.config = configOf(settings)
+    }
+
+    /**
+     * 智能音效 / 情绪调音: picks a preset from NetEase's song tags, the way
+     * the desktop's auto_effects.go does, with a small fallback table.
+     */
+    fun autoPreset(genres: List<String>, moods: List<String>, moodMode: Boolean): String {
+        fun pick(words: List<String>, pairs: List<Pair<String, String>>, fallback: String): String {
+            val all = words.joinToString(" ").lowercase()
+            for ((needle, preset) in pairs) if (all.contains(needle, ignoreCase = true)) return preset
+            return fallback
+        }
+        if (moodMode) {
+            return pick(
+                moods,
+                listOf(
+                    "伤感" to "original", "孤独" to "original", "思念" to "jazz",
+                    "放松" to "jazz", "治愈" to "classical", "温暖" to "classical",
+                    "欢快" to "pop", "快乐" to "pop", "兴奋" to "pop", "热血" to "rock",
+                    "伤感" to "jazz",
+                ),
+                "original",
+            )
+        }
+        return pick(
+            genres,
+            listOf(
+                "摇滚" to "rock", "rock" to "rock", "电音" to "electronic", "电子" to "electronic",
+                "electronic" to "electronic", "爵士" to "jazz", "jazz" to "jazz",
+                "古典" to "classical", "classical" to "classical", "流行" to "pop",
+                "pop" to "pop", "民谣" to "jazz",
+            ),
+            "original",
+        )
     }
 
     fun configOf(settings: Settings): EffectsConfig {
@@ -217,7 +252,10 @@ class PcmEffectsProcessor : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
-    override fun isActive(): Boolean = true
+    override fun isActive(): Boolean {
+        super.isActive()
+        return true
+    }
 
     private fun resetFilters() {
         eqL.forEach { it.x1 = 0f; it.x2 = 0f; it.y1 = 0f; it.y2 = 0f }

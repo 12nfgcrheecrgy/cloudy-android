@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -230,6 +232,7 @@ private fun SettingsHome(
     onBack: () -> Unit,
     onOpen: (SettingsPage) -> Unit,
 ) {
+    val sleepMinutes by app.sleepTimer.minutes.collectAsStateWithLifecycle()
     KitPage("设置", onBack = onBack) { padding ->
         SettingsColumn(Modifier.padding(padding)) {
             SettingSection("听歌")
@@ -254,7 +257,7 @@ private fun SettingsHome(
 
             SettingSection("关于与更新")
             NavRow("关于") { onOpen(SettingsPage.ABOUT) }
-            NavRow("定时关闭", if (app.sleepTimer.minutes.value == 0) "未开启" else "${app.sleepTimer.minutes.value} 分钟后暂停") {
+            NavRow("定时关闭", if (sleepMinutes == 0) "未开启" else "$sleepMinutes 分钟后暂停") {
                 onOpen(SettingsPage.PLAYBACK)
             }
         }
@@ -911,7 +914,9 @@ private fun AboutSettings(
                                 progress = 0f
                                 scope.launch {
                                     runCatching {
-                                        app.updates.download(info) { p -> progress = p }
+                                        app.updates.download(info) { p ->
+                                            Handler(Looper.getMainLooper()).post { progress = p }
+                                        }
                                     }.onSuccess {
                                         apk = it
                                         if (current.autoInstall) {

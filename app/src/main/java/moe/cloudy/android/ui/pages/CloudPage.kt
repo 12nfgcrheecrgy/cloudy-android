@@ -37,6 +37,8 @@ import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import android.os.Handler
+import android.os.Looper
 import kotlinx.coroutines.launch
 import moe.cloudy.android.data.netease.CloudDrive
 import moe.cloudy.android.data.netease.CloudSong
@@ -66,6 +68,8 @@ fun CloudPage(
     val scope = rememberCoroutineScope()
     val pickUpload = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
+        val pickedName = contentName(context, uri) ?: "upload-audio"
+        uploadName = pickedName
         scope.launch {
             uploading = true
             uploadProgress = 0f
@@ -73,15 +77,14 @@ fun CloudPage(
             uploadError = null
             val result = withContext(Dispatchers.IO) {
                 runCatching {
-                    val name = contentName(context, uri) ?: "upload-audio"
+                    val name = pickedName
                     val temp = File(context.cacheDir, "cloud-upload-" + System.currentTimeMillis() + "-" + name)
                     context.contentResolver.openInputStream(uri)?.use { input ->
                         temp.outputStream().use { out -> input.copyTo(out) }
                     } ?: error("打不开文件")
                     val title = temp.nameWithoutExtension.substringAfter("-", temp.nameWithoutExtension)
-                    uploadName = title
                     netease.cloudUpload(temp, title = title, artist = "", album = "") { p ->
-                        uploadProgress = p
+                        Handler(Looper.getMainLooper()).post { uploadProgress = p }
                     }.also { temp.delete() }
                 }
             }

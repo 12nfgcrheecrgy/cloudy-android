@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.coroutines.coroutineContext
 import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.netease.TogetherException
 import moe.cloudy.android.data.netease.TogetherRoom
@@ -165,6 +166,7 @@ class TogetherRepository(
         if (index !in tracks.indices) return
         player.play(tracks, index, 0)
         reportSong(tracks[index].id, playing = true, progress = 0)
+        baseline(player.state.value)
     }
 
     fun toggleLocal() {
@@ -192,9 +194,8 @@ class TogetherRepository(
     }
 
     private suspend fun run() {
-        while (scope.isActive) {
+        while (coroutineContext.isActive) {
             val room = _state.value.room ?: break
-            if (!loopIsActive()) break
             val result = runCatching { netease.togetherSync(room.roomId) }
             result.onSuccess { applySnapshot(it) }
                 .onFailure { e ->
@@ -214,8 +215,6 @@ class TogetherRepository(
             delay(1500)
         }
     }
-
-    private fun loopIsActive(): Boolean = loop?.isActive == true
 
     private suspend fun applySnapshot(snap: TogetherSnapshot) {
         _state.update { it.copy(snapshot = snap, synced = true) }
@@ -266,8 +265,8 @@ class TogetherRepository(
         }
         val song = track.id
         if (lastTrack != song) {
-            baseline(st)
             reportSong(song, st.playing, st.positionMs)
+            baseline(st)
             return
         }
         if (st.playing != lastPlaying) {

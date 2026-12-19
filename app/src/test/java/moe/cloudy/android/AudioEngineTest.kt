@@ -44,4 +44,14 @@ class AudioEngineTest {
         val preset360 = AudioEngine.configOf(Settings(effectsOn = true, effectsPreset = "360"))
         assertEquals("360", preset360.spatial)
     }
+
+    @Test
+    fun smartAndMoodPresetsPickBySongTags() {
+        assertEquals("rock", AudioEngine.autoPreset(listOf("摇滚"), emptyList(), false))
+        assertEquals("electronic", AudioEngine.autoPreset(listOf("电子音乐"), emptyList(), false))
+        assertEquals("pop", AudioEngine.autoPreset(listOf("流行"), emptyList(), false))
+        assertEquals("original", AudioEngine.autoPreset(emptyList(), emptyList(), true))
+        assertEquals("pop", AudioEngine.autoPreset(emptyList(), listOf("欢快"), true))
+        assertEquals("classical", AudioEngine.autoPreset(emptyList(), listOf("治愈"), true))
+    }
 }

@@ -330,7 +330,10 @@ class PcmTapProcessor : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
-    override fun isActive(): Boolean = true
+    override fun isActive(): Boolean {
+        super.isActive()
+        return true
+    }
 
     override fun onFlush() {
         AudioAnalysis.reset()

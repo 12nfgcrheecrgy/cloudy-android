@@ -23,12 +23,15 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.netease.chorusOf
+import moe.cloudy.android.data.netease.songTags
 import moe.cloudy.android.data.netease.secureUrl
 import moe.cloudy.android.data.netease.Track
 import moe.cloudy.android.data.listen.ListenLogRepository
 import moe.cloudy.android.data.store.Settings
+import moe.cloudy.android.audio.AudioEngine
 import moe.cloudy.android.lyrics.Line
 import moe.cloudy.android.lyrics.LyricsParser
+import moe.cloudy.android.lyrics.OtherWordLyrics
 import java.io.File
 import java.util.concurrent.Executor
 import kotlin.coroutines.resume
@@ -86,6 +89,7 @@ class PlayerRepository(
     private var normalizeGain = 1f
     private var trackGainDb = 0.0
     private var chorusGen = 0
+    private var autoGen = 0
     /** Where a downloaded copy of a track may be; set by the app container. */
     @Volatile
     var localLookup: ((Track) -> String?)? = null
@@ -211,6 +215,7 @@ class PlayerRepository(
         persist()
         loadLyrics(track)
         loadChorus(track)
+        loadAutoEffects(track)
         val acct = accountId()
         if (acct >= 0) {
             scope.launch {
@@ -487,6 +492,21 @@ class PlayerRepository(
         }
     }
 
+    /** 智能音效/情绪调音: chooses from the song's wiki tags, if the listener asked. */
+    private fun loadAutoEffects(track: Track) {
+        val preset = userSettings.effectsPreset
+        if (!userSettings.effectsOn || userSettings.highFidelity || (preset != "smart" && preset != "mood")) return
+        val gen = ++autoGen
+        scope.launch {
+            val tags = withContext(Dispatchers.IO) {
+                runCatching { netease.songTags(track.id) }.getOrNull()
+            } ?: return@launch
+            if (gen != autoGen) return@launch
+            val chosen = AudioEngine.autoPreset(tags.first, tags.second, preset == "mood")
+            AudioEngine.configure(userSettings.copy(effectsPreset = chosen))
+        }
+    }
+
     private fun loadLyrics(track: Track) {
         val gen = ++lyricsGen
         _state.update { it.copy(lyrics = emptyList()) }
@@ -499,9 +519,14 @@ class PlayerRepository(
                         if (sidecar.exists()) LyricsParser.fromText(sidecar.readText()) else emptyList()
                     }.getOrDefault(emptyList())
                 } else {
-                    runCatching { netease.lyrics(track.id) }.getOrNull()?.let {
+                    val built = runCatching { netease.lyrics(track.id) }.getOrNull()?.let {
                         LyricsParser.build(it.lrc, it.translation, it.yrc)
                     } ?: emptyList()
+                    if (userSettings.wordLyricsOther && built.none { it.timed && it.words.isNotEmpty() }) {
+                        runCatching { OtherWordLyrics.find(track.id) }.getOrNull() ?: built
+                    } else {
+                        built
+                    }
                 }
             }
             if (gen != lyricsGen) return@launch
