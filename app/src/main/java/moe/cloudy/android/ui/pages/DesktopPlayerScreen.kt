@@ -3,6 +3,7 @@ package moe.cloudy.android.ui.pages
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -86,7 +88,7 @@ import moe.cloudy.android.ui.theme.CloudyType
 import moe.cloudy.android.ui.theme.LocalCloudyPalette
 import kotlin.math.min
 
-/** 正在播放: the desktop's full-window dark page, with cover left and lyrics right when there is room. */
+/** 正在播放: the dark page; the cover stays until it is tapped, then gives its place to the lyrics. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerScreen(
@@ -104,6 +106,7 @@ fun PlayerScreen(
     var showQueue by remember { mutableStateOf(false) }
     var commentsOpen by remember { mutableStateOf(false) }
     var queueQuery by remember { mutableStateOf("") }
+    var showLyrics by remember { mutableStateOf(false) }
     val floatingLyricsOn by moe.cloudy.android.player.FloatingLyricsService.running.collectAsStateWithLifecycle()
     val liked by app.likes.liked.collectAsStateWithLifecycle()
     val outerPalette = LocalCloudyPalette.current
@@ -205,16 +208,41 @@ fun PlayerScreen(
                         )
                     }
 
-                    val cover = @Composable { side: Dp ->
-                        AsyncImage(
-                            model = sizedCover(track.album.picUrl, 500),
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .size(side)
-                                .shadow(16.dp, CloudyCorners.card, ambientColor = Color.Black, spotColor = Color.Black)
-                                .clip(CloudyCorners.card),
-                        )
+                    val media = @Composable { side: Dp ->
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(side),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (showLyrics) {
+                                StageLyrics(
+                                    lines = state.lyrics,
+                                    positionMs = state.positionMs,
+                                    settings = settings,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClickLabel = "显示封面",
+                                        ) { showLyrics = false },
+                                )
+                            } else {
+                                AsyncImage(
+                                    model = sizedCover(track.album.picUrl, 500),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .size(side)
+                                        .shadow(16.dp, CloudyCorners.card, ambientColor = Color.Black, spotColor = Color.Black)
+                                        .clip(CloudyCorners.card)
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClickLabel = "显示歌词",
+                                        ) { showLyrics = true },
+                                )
+                            }
+                        }
                     }
                     val info = @Composable {
                         Text(
@@ -308,60 +336,31 @@ fun PlayerScreen(
                         }
                     }
 
-                    if (wide) {
-                        Row(
-                            modifier = Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            BoxWithConstraints(Modifier.fillMaxHeight().weight(0.42f)) {
-                                val coverSide = minOf(maxWidth * 0.86f, maxHeight * 0.54f)
-                                Column(
-                                    modifier = Modifier.fillMaxSize(),
-                                    verticalArrangement = Arrangement.Center,
-                                ) {
-                                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { cover(coverSide) }
-                                    Spacer(Modifier.height(14.dp))
-                                    info()
-                                    Spacer(Modifier.height(4.dp))
-                                    progress()
-                                    controls()
-                                    if (state.chorusStartMs >= 0) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                            CloudyTextAction("跳到副歌", { player.seekToChorus() })
-                                        }
-                                    }
-                                }
-                            }
-                            StageLyrics(
-                                lines = state.lyrics,
-                                positionMs = state.positionMs,
-                                settings = settings,
-                                modifier = Modifier.weight(0.58f).fillMaxHeight().padding(start = 28.dp),
-                            )
+                    BoxWithConstraints(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = if (wide) 36.dp else 20.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val contentWidth = if (wide) minOf(maxWidth, 560.dp) else maxWidth
+                        val coverSide = if (wide) {
+                            minOf(contentWidth * 0.86f, maxHeight * 0.44f)
+                        } else {
+                            minOf(maxWidth * 0.74f, maxHeight * 0.38f)
                         }
-                    } else {
-                        BoxWithConstraints(Modifier.fillMaxSize()) {
-                            val coverSide = minOf(maxWidth * 0.70f, maxHeight * 0.38f)
-                            Column(
-                                modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp),
-                            ) {
-                                Spacer(Modifier.height(4.dp))
-                                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { cover(coverSide) }
-                                Spacer(Modifier.height(12.dp))
-                                info()
-                                progress()
-                                controls()
-                                if (state.chorusStartMs >= 0) {
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                                        CloudyTextAction("跳到副歌", { player.seekToChorus() })
-                                    }
+                        Column(
+                            modifier = Modifier.width(contentWidth).fillMaxHeight(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = if (wide) Arrangement.Center else Arrangement.Top,
+                        ) {
+                            Spacer(Modifier.height(4.dp))
+                            media(coverSide)
+                            Spacer(Modifier.height(if (wide) 8.dp else 12.dp))
+                            info()
+                            progress()
+                            controls()
+                            if (state.chorusStartMs >= 0) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    CloudyTextAction("跳到副歌", { player.seekToChorus() })
                                 }
-                                StageLyrics(
-                                    lines = state.lyrics,
-                                    positionMs = state.positionMs,
-                                    settings = settings,
-                                    modifier = Modifier.weight(1f),
-                                )
                             }
                         }
                     }
