@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,6 +23,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.ModalBottomSheet
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -36,10 +41,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import moe.cloudy.android.ui.components.sizedCover
+import moe.cloudy.android.ui.components.formatDuration
 import moe.cloudy.android.data.netease.NeteaseClient
 import moe.cloudy.android.data.netease.Podcast
 import moe.cloudy.android.data.netease.subscribePodcast
 import moe.cloudy.android.data.netease.subscribedPodcasts
+import moe.cloudy.android.speech.CaptionLine
+import moe.cloudy.android.speech.CaptionStore
+import moe.cloudy.android.speech.VoskSpeech
 import kotlinx.coroutines.launch
 
 /** 播客：热门电台列表。 */
@@ -181,6 +190,12 @@ fun PodcastDetailPage(
     var subscribed by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var captionProgram by remember { mutableStateOf<moe.cloudy.android.data.netease.Program?>(null) }
+    var captionLines by remember { mutableStateOf<List<CaptionLine>>(emptyList()) }
+    var captionLoading by remember { mutableStateOf(false) }
+    var captionProgress by remember { mutableStateOf(0f) }
+    var captionError by remember { mutableStateOf<String?>(null) }
+    var captionStage by remember { mutableStateOf("") }
     val netease = app.netease
     val player = app.player
 
@@ -266,7 +281,18 @@ fun PodcastDetailPage(
                     }
                 }
                 itemsIndexed(programs, key = { i, p -> "ep_${p.id}_$i" }) { index, program ->
-                    moe.cloudy.android.ui.components.TrackRow(program.track(pod), null) {
+                    moe.cloudy.android.ui.components.TrackRow(
+                        program.track(pod),
+                        null,
+                        trailing = {
+                            TextButton(onClick = {
+                                captionProgram = program
+                                captionLines = CaptionStore.load(app, program.id)
+                                captionError = null
+                                captionLoading = false
+                            }) { Text("字幕") }
+                        },
+                    ) {
                         player.play(programs.map { it.track(pod) }, index)
                         onOpenPlayer()
                     }
@@ -290,6 +316,81 @@ fun PodcastDetailPage(
                 title = podcast?.name ?: "播客评论",
                 onDismiss = { commentsOpen = false },
             )
+        }
+        captionProgram?.let { program ->
+            val podNow = podcast
+            ModalBottomSheet(onDismissRequest = { captionProgram = null }) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp),
+                ) {
+                    Text(program.name, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                    Text(
+                        "本机离线转写；首次需要下载约 44 MB 的中文语音模型",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (captionLines.isNotEmpty()) {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp).padding(top = 8.dp),
+                        ) {
+                            itemsIndexed(captionLines, key = { i, _ -> "cap_$i" }) { _, line ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        if (podNow != null) {
+                                            player.play(listOf(program.track(podNow)), 0, startPositionMs = line.startMs)
+                                            onOpenPlayer()
+                                        }
+                                    }.padding(vertical = 6.dp),
+                                ) {
+                                    Text(
+                                        formatDuration(line.startMs),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.padding(end = 10.dp),
+                                    )
+                                    Text(line.text, style = MaterialTheme.typography.bodyMedium)
+                                }
+                            }
+                        }
+                        TextButton(enabled = !captionLoading, onClick = {
+                            captionLines = emptyList()
+                            CaptionStore.save(app, program.id, emptyList())
+                        }) { Text("清除字幕") }
+                    }
+                    if (captionLoading) {
+                        Text(captionStage, style = MaterialTheme.typography.labelSmall)
+                        LinearProgressIndicator(
+                            progress = { captionProgress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                        )
+                    } else if (captionLines.isEmpty()) {
+                        captionError?.let {
+                            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                        }
+                        TextButton(onClick = {
+                            captionLoading = true
+                            captionError = null
+                            captionProgress = 0f
+                            captionStage = "准备语音模型…"
+                            scope.launch {
+                                runCatching {
+                                    val stream = netease.songURL(program.mainSong.id, "standard")
+                                    if (stream.url.isEmpty()) error("没有可用的音频地址")
+                                    captionStage = "正在识别…"
+                                    VoskSpeech.transcribe(app, stream.url, program.id) { p ->
+                                        Handler(Looper.getMainLooper()).post {
+                                            captionProgress = p
+                                            if (p > 0.4f) captionStage = "正在识别…"
+                                        }
+                                    }.also { CaptionStore.save(app, program.id, it) }
+                                }.onSuccess { captionLines = it }
+                                    .onFailure { captionError = it.message ?: "字幕生成失败" }
+                                captionLoading = false
+                            }
+                        }) { Text("生成字幕") }
+                    }
+                }
+            }
         }
     }
 }

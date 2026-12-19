@@ -119,5 +119,9 @@ dependencies {
     // maintained FFmpegKit fork publishes the same API under its own group.
     implementation("dev.ffmpegkit-maintained:ffmpeg-kit-audio:8.1.9")
 
+    // 播客字幕: Vosk's small Chinese model is downloaded on demand; Vosk
+    // runs offline and gives word times for the caption lines.
+    implementation("com.alphacephei:vosk-android:0.3.75")
+
     testImplementation(libs.junit)
 }
