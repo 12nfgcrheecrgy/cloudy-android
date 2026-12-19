@@ -56,6 +56,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import moe.cloudy.android.CloudyApp
@@ -359,6 +360,56 @@ private fun SidebarItem(
             color = palette.text,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+fun MobilePlayerBar(
+    app: CloudyApp,
+    onOpenPlayer: () -> Unit,
+) {
+    val palette = LocalCloudyPalette.current
+    val state by app.player.state.collectAsStateWithLifecycle()
+    val track = state.track ?: return
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .height(56.dp)
+            .clip(CloudyCorners.pill)
+            .background(palette.pane)
+            .clickable(onClick = onOpenPlayer)
+            .padding(start = 6.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AsyncImage(
+            model = track.album.picUrl.takeIf { it.isNotEmpty() }?.let { sizedCover(it, 120) },
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(44.dp).clip(CircleShape).background(palette.hover),
+        )
+        Text(
+            track.name + " - " + track.artistNames,
+            style = CloudyType.rowStrong.copy(fontSize = 14.sp),
+            color = palette.text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+        )
+        CloudyPlayButton(
+            playing = state.playing,
+            loading = state.loading,
+            onClick = { app.player.toggle() },
+            modifier = Modifier.size(38.dp),
+            size = 38.dp,
+        )
+        CloudyIconButton(
+            icon = Icons.Outlined.QueueMusic,
+            contentDescription = "播放队列",
+            onClick = onOpenPlayer,
+            tint = palette.text,
+            iconSize = 22.dp,
         )
     }
 }

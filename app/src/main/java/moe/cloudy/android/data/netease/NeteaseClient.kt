@@ -1,6 +1,7 @@
 package moe.cloudy.android.data.netease
 
 import android.content.Context
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -755,23 +756,52 @@ class NeteaseClient(context: Context) {
 
     /** Likes a song, adding it to the listener's liked songs, or unlikes it. */
     suspend fun like(id: Long, like: Boolean) {
-        // The private FM's /api/radio/like answers 200 as well, but hearts
-        // given through it went out again hours later; the website's own call
-        // stays, as the desktop found.
-        val root = weapiPost(
-            "/api/song/like",
-            buildJsonObject {
-                put("trackId", id.toString())
-                put("like", like)
-                put("time", "3")
-            },
-        )
-        val code = root.jsonObject["code"]?.jsonPrimitive?.intOrNull ?: 0
-        val msg = root.jsonObject["msg"]?.jsonPrimitive?.contentOrNull
-            ?: root.jsonObject["message"]?.jsonPrimitive?.contentOrNull ?: ""
-        if (code != 200) {
-            throw NeteaseException("netease: like: code $code $msg", code, msg = msg)
+        // The website's own call stays, as the desktop found, but on the
+        // phone it sometimes answers with an empty body (shown as "响应不是
+        // JSON") and the heart never changed. Fall back to the clients' own
+        // endpoints instead of leaving the listener unable to like a song.
+        val data = buildJsonObject {
+            put("trackId", id.toString())
+            put("like", like)
+            put("time", "3")
         }
+        val errors = mutableListOf<Exception>()
+        suspend fun attempt(write: suspend () -> JsonElement): Boolean {
+            return try {
+                val root = write()
+                val code = root.jsonObject["code"]?.jsonPrimitive?.intOrNull ?: 0
+                val msg = root.jsonObject["msg"]?.jsonPrimitive?.contentOrNull
+                    ?: root.jsonObject["message"]?.jsonPrimitive?.contentOrNull ?: ""
+                if (code != 200) throw NeteaseException("netease: like: code $code $msg", code, msg = msg)
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                errors += e
+                false
+            }
+        }
+        if (attempt { weapiPost("/api/song/like", data) }) return
+        if (attempt { eapiPost("/api/song/like", data) }) return
+        val radio = buildJsonObject {
+            put("alg", "itembased")
+            data.forEach { (k, v) -> put(k, v) }
+        }
+        if (attempt { eapiPost("/api/radio/like", radio) }) return
+        val reason = errors.firstNotNullOfOrNull { refusalReason(it) }
+        val code = errors.firstNotNullOfOrNull {
+            (it as? NeteaseException)?.code?.takeIf { c -> c != 0 }
+        } ?: 0
+        val fallback = when (code) {
+            301, 302 -> "登录状态已失效，请重新登录网易云"
+            else -> "网易云没有接受这次收藏，请稍后重试"
+        }
+        throw NeteaseException(
+            "netease: like: " + (reason ?: fallback),
+            code,
+            cause = errors.firstOrNull(),
+            msg = reason.orEmpty(),
+        )
     }
 
     // ---- streams ----

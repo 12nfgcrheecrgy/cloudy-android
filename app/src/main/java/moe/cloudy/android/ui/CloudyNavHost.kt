@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
@@ -42,7 +43,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -94,6 +97,7 @@ import moe.cloudy.android.ui.pages.PlayerScreen
 import moe.cloudy.android.ui.pages.SearchPage
 import moe.cloudy.android.ui.pages.SettingsPage
 import moe.cloudy.android.ui.shell.DesktopPlayerBar
+import moe.cloudy.android.ui.shell.MobilePlayerBar
 import moe.cloudy.android.ui.shell.SidebarContent
 import moe.cloudy.android.ui.theme.CloudyCorners
 import moe.cloudy.android.ui.theme.LocalCloudyPalette
@@ -154,6 +158,7 @@ fun CloudyNavHost(app: CloudyApp) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val drawerScope = rememberCoroutineScope()
     val palette = LocalCloudyPalette.current
+    val profile by app.account.profile.collectAsStateWithLifecycle()
     val showShell = currentRoute != ROUTE_PLAYER
     val openSidebar: (() -> Unit)? = if (wide) null else ({ drawerScope.launch { drawerState.open() } })
     val navigateSide: (String) -> Unit = { route ->
@@ -193,6 +198,10 @@ fun CloudyNavHost(app: CloudyApp) {
                     onOpenRadio = { navController.navigate(ROUTE_RADIO) },
                     onOpenHistory = { navController.navigate(ROUTE_HISTORY) },
                     onOpenListen = { navController.navigate(ROUTE_LISTEN) },
+                    onOpenSearch = { navigateSide(ROUTE_SEARCH) },
+                    onOpenCharts = { navigateSide(ROUTE_CHARTS) },
+                    onOpenPodcasts = { navigateSide(ROUTE_PODCASTS) },
+                    onOpenDiscovery = { navigateSide(ROUTE_DISCOVERY) },
                 )
             }
             composable(CloudyDestination.DISCOVERY.route) {
@@ -513,11 +522,82 @@ fun CloudyNavHost(app: CloudyApp) {
                 Column(Modifier.fillMaxSize().background(palette.bg)) {
                     Box(Modifier.fillMaxWidth().weight(1f)) { navContent() }
                     if (showShell) {
-                        DesktopPlayerBar(
+                        MobilePlayerBar(
                             app = app,
                             onOpenPlayer = { navController.navigate(ROUTE_PLAYER) { launchSingleTop = true } },
                         )
+                        MobileBottomBar(
+                            currentRoute = currentRoute,
+                            avatarUrl = profile?.avatarUrl.orEmpty(),
+                            onSelect = navigateSide,
+                        )
                     }
+                }
+            }
+        }
+    }
+}
+
+/** The phone's bottom tabs: 首页, 搜索, 发现 and 我的, the last one as the account's avatar. */
+@Composable
+private fun MobileBottomBar(
+    currentRoute: String?,
+    avatarUrl: String,
+    onSelect: (String) -> Unit,
+) {
+    val palette = LocalCloudyPalette.current
+    val entries = listOf(
+        Triple(ROUTE_HOME, "首页", false),
+        Triple(ROUTE_SEARCH, "搜索", false),
+        Triple(ROUTE_DISCOVERY, "发现", false),
+        Triple(ROUTE_MINE, "我的", true),
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(palette.bg)
+            .navigationBarsPadding()
+            .height(56.dp)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        entries.forEach { (route, label, mine) ->
+            val selected = currentRoute == route ||
+                (route == ROUTE_SEARCH && currentRoute == ROUTE_SEARCH_QUERY)
+            Column(
+                modifier = Modifier.weight(1f).fillMaxHeight().clickable { onSelect(route) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                if (mine && avatarUrl.isNotEmpty()) {
+                    AsyncImage(
+                        model = sizedCover(avatarUrl, 120),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.size(27.dp).clip(CircleShape).background(palette.press),
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        label,
+                        fontSize = 11.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (selected) palette.text else palette.muted,
+                    )
+                } else {
+                    Text(
+                        label,
+                        fontSize = 16.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        color = if (selected) palette.text else palette.muted,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Box(
+                        Modifier
+                            .width(16.dp)
+                            .height(2.dp)
+                            .clip(RoundedCornerShape(1.dp))
+                            .background(if (selected) palette.accent else Color.Transparent),
+                    )
                 }
             }
         }
