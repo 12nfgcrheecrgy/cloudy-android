@@ -84,3 +84,4 @@ app/src/main/java/moe/cloudy/android/
 | 桌面歌词窗口 | 悬浮窗（M4） |
 
 许可证与桌面版一致：AGPL-3.0。
+桌面端来自：https://github.com/nya-owo/cloudy
